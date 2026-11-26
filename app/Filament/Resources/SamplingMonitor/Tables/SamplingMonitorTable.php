@@ -57,6 +57,34 @@ class SamplingMonitorTable
             ->columns([
                 // ── Datos de identificación ──────────────────────────────────
 
+                TextColumn::make('work_order_code')
+                    ->label('Work Order')
+                    ->searchable()
+                    ->sortable()
+                    ->badge()
+                    ->color('warning')
+                    ->copyable()
+                    ->weight('bold')
+                    ->sticky(),
+
+                TextColumn::make('barreno_nombre')
+                    ->label('Barreno')
+                    ->getStateUsing(
+                        fn(WorkOrder $record): string =>
+                        $record->drillHoleSamples()
+                            ->with('barreno')
+                            ->first()?->barreno?->nombre_barreno ?? '—'
+                    )
+                    ->searchable(query: function (Builder $query, string $search): Builder {
+                        return $query->whereHas(
+                            'drillHoleSamples.barreno',
+                            fn ($q) => $q->where('nombre_barreno', 'like', "%{$search}%")
+                        );
+                    })
+                    ->badge()
+                    ->color('info')
+                    ->sticky(),
+
                 TextColumn::make('proyecto_nombre')
                     ->label('Proyecto')
                     ->getStateUsing(
@@ -84,32 +112,6 @@ class SamplingMonitorTable
                     )
                     ->icon('heroicon-o-map')
                     ->weight('medium'),
-
-                TextColumn::make('barreno_nombre')
-                    ->label('Barreno')
-                    ->getStateUsing(
-                        fn(WorkOrder $record): string =>
-                        $record->drillHoleSamples()
-                            ->with('barreno')
-                            ->first()?->barreno?->nombre_barreno ?? '—'
-                    )
-                    ->searchable(query: function (Builder $query, string $search): Builder {
-                        return $query->whereHas(
-                            'drillHoleSamples.barreno',
-                            fn ($q) => $q->where('nombre_barreno', 'like', "%{$search}%")
-                        );
-                    })
-                    ->badge()
-                    ->color('info'),
-
-                TextColumn::make('work_order_code')
-                    ->label('Work Order')
-                    ->searchable()
-                    ->sortable()
-                    ->badge()
-                    ->color('warning')
-                    ->copyable()
-                    ->weight('bold'),
 
                 // ── Métricas agregadas ──────────────────────────────────────
 

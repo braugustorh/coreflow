@@ -20,7 +20,8 @@
         "simplesoftwareio/simple-qrcode": "^4.2",
         "smalot/pdfparser": "^2.12",
         "spatie/laravel-activitylog": "^4.12",
-        "swisnl/filament-backgrounds": "^2.0"
+        "swisnl/filament-backgrounds": "^2.0",
+        "zeeshantariq/filament-sticky-columns": "^1.2"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
