@@ -149,8 +149,8 @@ class SackFormGeneratorService
         // 4. Escribir los costales y sus muestras aplicando los colores y alturas de fila legibles (20pt)
         $this->populateSacksGrid($sheet, $data['sacks'], $data['seriesStarts']);
 
-        // 4.1 Fecha en "Firmas de Autorización" (desacoplada de fecha de envío, en blanco para firma manuscrita)
-        $this->writePrintDate($sheet, null);
+        // 4.1 Fecha en "Firmas de Autorización" (igual a la fecha de envío en B11)
+        $this->writePrintDate($sheet, $data['sentDate']);
 
         // 5. Preparar la descarga StreamedResponse compatible con Filament/Livewire
         $filename = "Registro_Costales_WO_{$workOrder->work_order_code}.xlsx";

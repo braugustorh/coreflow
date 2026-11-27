@@ -336,7 +336,12 @@
                 <tr>
                     <td>Nombre y Firma</td>
                     <td>Nombre y Firma</td>
-                    <td></td>
+                    <td>
+                        @if($sentDate !== '')
+                            <div style="font-size: 9pt; color: #0f172a; margin-bottom: 2px;">{{ $sentDate }}</div>
+                        @endif
+                        DD/MM/AAAA
+                    </td>
                 </tr>
             </tbody>
         </table>
