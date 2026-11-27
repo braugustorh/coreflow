@@ -10,6 +10,8 @@
 
         /* --- Search Section --- */
         .ac-search-section {
+            position: relative;
+            z-index: 25;
             background: linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.06) 100%);
             border: 1px solid rgba(99, 102, 241, 0.15);
             border-radius: 1rem;
@@ -440,6 +442,8 @@
 
         /* --- Stats Grid --- */
         .ac-stats-grid {
+            position: relative;
+            z-index: 1;
             display: grid;
             grid-template-columns: repeat(4, 1fr);
             gap: 1rem;
@@ -553,6 +557,8 @@
 
         /* --- Capture Form Section --- */
         .ac-form-section {
+            position: relative;
+            z-index: 10;
             background: rgba(255, 255, 255, 0.95);
             border: 1px solid rgba(226, 232, 240, 0.8);
             border-radius: 1rem;
@@ -1180,6 +1186,26 @@
         .dark .status-success svg {
             color: #34d399;
         }
+
+        /* --- Tabla de Muestras del Barreno: ventana fija con encabezado sticky aislado --- */
+        .cf-agile-sticky-table .fi-ta-content-ctn {
+            max-height: 75vh;
+            overflow-y: auto;
+            overflow-x: auto;
+        }
+
+        .cf-agile-sticky-table .fi-ta-table > thead th {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            background-color: var(--gray-50, #f9fafb);
+            box-shadow: inset 0 -1px 0 #e5e7eb;
+        }
+
+        .dark .cf-agile-sticky-table .fi-ta-table > thead th {
+            background-color: #1f1f23;
+            box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+        }
     </style>
 @endpush
 
@@ -1702,7 +1728,9 @@
                 </div>
                 <div class="ac-table-title">Muestras del Barreno</div>
             </div>
-            {{ $this->table }}
+            <div class="cf-agile-sticky-table">
+                {{ $this->table }}
+            </div>
         @endif
 
     </div>
@@ -2396,8 +2424,19 @@
 
             // Control optimista anti-doble clic y spinner instantáneo (0ms) en acciones de tabla
             document.addEventListener('click', function(e) {
-                const btn = e.target.closest('button[x-on\\:click*="mountAction"], .fi-ta-header-actions button.fi-btn, .fi-ta-bulk-actions button.fi-btn, button.fi-ac-btn-action');
+                const btn = e.target.closest('button[x-on\\:click*="mountAction"], button.fi-ac-link-action[wire\\:click*="mountAction"], .fi-ta-header-actions button.fi-btn, .fi-ta-bulk-actions button.fi-btn, button.fi-ac-btn-action');
                 if (!btn) return;
+
+                // Excluir botones puramente cliente (ej. Cerrar/Cancelar con close()) o envíos inválidos en cliente
+                const xClick = btn.getAttribute('x-on:click') || '';
+                const wireClick = btn.getAttribute('wire:click') || '';
+                const isSubmit = btn.getAttribute('type') === 'submit';
+                if (xClick === 'close()' || (!wireClick && !isSubmit && !xClick.includes('mountAction'))) {
+                    return;
+                }
+                if (isSubmit && btn.form && typeof btn.form.checkValidity === 'function' && !btn.form.checkValidity()) {
+                    return;
+                }
 
                 if (btn.dataset.optimisticLoading === 'true') {
                     e.preventDefault();
@@ -2415,17 +2454,28 @@
                     if (normalIcon) normalIcon.style.display = 'none';
                 }
 
+                let resetDone = false;
+                let unhook = null;
                 const resetBtn = function() {
+                    if (resetDone) return;
+                    resetDone = true;
                     btn.dataset.optimisticLoading = 'false';
                     btn.classList.remove('pointer-events-none', 'opacity-70', 'cursor-wait');
                     if (spinner) spinner.style.display = '';
                     if (normalIcon) normalIcon.style.display = '';
+                    if (typeof unhook === 'function') {
+                        unhook();
+                        unhook = null;
+                    }
                 };
 
                 if (window.Livewire) {
-                    const unhook = Livewire.hook('commit', function() {
-                        resetBtn();
-                        if (typeof unhook === 'function') unhook();
+                    unhook = Livewire.hook('commit', function(commitPayload) {
+                        if (commitPayload && typeof commitPayload.respond === 'function') {
+                            commitPayload.respond(resetBtn);
+                        } else {
+                            resetBtn();
+                        }
                     });
                 }
                 setTimeout(resetBtn, 4000);

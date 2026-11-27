@@ -799,17 +799,20 @@ class AgileCapture extends Page implements HasForms, HasTable
 
     public function table(Table $table): Table
     {
+        $isCoreshack = static::isCoreshackUser();
+        $canEditSentWeight = (bool) auth()->user()?->hasRole(['super_admin', 'Admin CoreFlow']);
+
         return $table
             ->query(
                 fn() => DrillHoleSample::query()
-                    ->with(['standardSample', 'duplicateSample', 'qcPhotos', 'workOrder', 'barreno', 'user'])
+                    ->with(['standardSample', 'duplicateSample', 'workOrder', 'barreno', 'user'])
                     ->withCount('qcPhotos')
                     ->where('barreno_id', $this->selectedBarrenoId ?? -1)
                     ->orderBy('sample_number', 'asc')
             )
-            ->columnManager(fn () => !static::isCoreshackUser())
-            ->defaultPaginationPageOption(25)
-            ->paginationPageOptions([10, 25, 75, 100])
+            ->columnManager(fn () => !$isCoreshack)
+            ->defaultPaginationPageOption(750)
+            ->paginationPageOptions([10, 25, 75, 100, 750])
             ->columns([
                 TextColumn::make('rowIndex')
                     ->label('#')
@@ -818,35 +821,35 @@ class AgileCapture extends Page implements HasForms, HasTable
                     ->label('Sample Number')
                     ->searchable()
                     ->sortable()
-                    ->toggleable(fn () => !static::isCoreshackUser()),
+                    ->toggleable(fn () => !$isCoreshack),
                 TextColumn::make('from_depth')
                     ->label('From')
                     ->numeric(2)
                     ->sortable()
                     ->toggleable()
-                    ->visible(fn () => !static::isCoreshackUser()),
+                    ->visible(fn () => !$isCoreshack),
                 TextColumn::make('to_depth')
                     ->label('To')
                     ->numeric(2)
                     ->sortable()
                     ->toggleable()
-                    ->visible(fn () => !static::isCoreshackUser()),
+                    ->visible(fn () => !$isCoreshack),
                 TextColumn::make('length')
                     ->label('Length')
                     ->numeric(2)
                     ->sortable()
                     ->toggleable()
-                    ->visible(fn () => !static::isCoreshackUser()),
+                    ->visible(fn () => !$isCoreshack),
                 TextColumn::make('sample_length')
                     ->label('sample_length')
                     ->numeric(2)
                     ->sortable()
-                    ->toggleable(fn () => !static::isCoreshackUser()),
+                    ->toggleable(fn () => !$isCoreshack),
                 TextColumn::make('sample_type')
                     ->label('Sample Type')
                     ->sortable()
                     ->toggleable()
-                    ->visible(fn () => !static::isCoreshackUser()),
+                    ->visible(fn () => !$isCoreshack),
                 TextColumn::make('control_type')
                     ->label('Control Type')
                     ->badge()
@@ -871,7 +874,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                         return $state;
                     })
                     ->sortable()
-                    ->toggleable(fn () => !static::isCoreshackUser()),
+                    ->toggleable(fn () => !$isCoreshack),
                 TextColumn::make('qc_photos_status')
                     ->label('Fotos QC')
                     ->badge()
@@ -895,7 +898,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                         return $count >= DrillHoleSample::QC_PHOTOS_REQUIRED ? 'Fotos completas (2/2)' : 'Faltan fotos obligatorias de control';
                     })
                     ->sortable(false)
-                    ->toggleable(fn () => !static::isCoreshackUser()),
+                    ->toggleable(fn () => !$isCoreshack),
                 TextColumn::make('core_size')
                     ->label('Core Size')
                     ->badge()
@@ -908,27 +911,27 @@ class AgileCapture extends Page implements HasForms, HasTable
                     })
                     ->sortable()
                     ->toggleable()
-                    ->visible(fn () => !static::isCoreshackUser()),
+                    ->visible(fn () => !$isCoreshack),
                 TextInputColumn::make('weight')
                     ->label('WGHT')
                     ->type('number')
                     ->inputMode('decimal')
                     ->rules(['nullable', 'numeric', 'min:0', 'decimal:0,3'])
                     ->step(0.001)
-                    ->disabled(fn (DrillHoleSample $record): bool => !auth()->user()?->hasRole(['super_admin', 'Admin CoreFlow']) && $record->isSent())
+                    ->disabled(fn (DrillHoleSample $record): bool => !$canEditSentWeight && $record->isSent())
                     ->sortable()
-                    ->toggleable(fn () => !static::isCoreshackUser()),
+                    ->toggleable(fn () => !$isCoreshack),
                 TextColumn::make('sampled_at')
                     ->label('Fecha Muestreo')
                     ->dateTime('d/m/Y H:i')
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true)
-                    ->visible(fn () => !static::isCoreshackUser()),
+                    ->visible(fn () => !$isCoreshack),
                 TextColumn::make('workOrder.work_order_code')
                     ->label('WO')
                     ->sortable()
                     ->toggleable()
-                    ->visible(fn () => !static::isCoreshackUser()),
+                    ->visible(fn () => !$isCoreshack),
                 TextColumn::make('user.code')
                     ->label('Code')
                     ->tooltip(fn (DrillHoleSample $record): ?string => $record->user?->name)
@@ -938,13 +941,13 @@ class AgileCapture extends Page implements HasForms, HasTable
                     ->sortable()
                     ->searchable()
                     ->toggleable()
-                    ->visible(fn () => !static::isCoreshackUser()),
+                    ->visible(fn () => !$isCoreshack),
                 TextColumn::make('comentarios')
                     ->label('Comentarios')
                     ->limit(40)
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true)
-                    ->visible(fn () => !static::isCoreshackUser()),
+                    ->visible(fn () => !$isCoreshack),
             ])
             ->actions([
                 QcPhotosAction::make(),
@@ -955,8 +958,15 @@ class AgileCapture extends Page implements HasForms, HasTable
                     ->modalDescription(fn (DrillHoleSample $record) => "Barreno: " . ($record->barreno?->nombre_barreno ?? 'N/A') . " | Proyecto: " . ($record->proyecto?->nombre ?? 'N/A'))
                     ->modalSubmitActionLabel('Guardar Cambios')
                     ->modalCancelActionLabel('Cerrar')
+                    ->modalCancelAction(fn (TableAction $action) => $action->extraAttributes([
+                        'x-on:mousedown' => '$event.preventDefault()',
+                    ]))
                     ->modalWidth('3xl')
                     ->slideOver()
+                    ->modalAutofocus(false)
+                    ->extraModalWindowAttributes([
+                        'x-on:mousedown' => "if (\$event.target.closest('.fi-modal-close-btn')) \$event.preventDefault()",
+                    ])
                     ->disabled(fn (DrillHoleSample $record): bool => $record->isSent())
                     ->tooltip(fn (DrillHoleSample $record): ?string => $record->isSent()
                         ? 'Esta muestra está bloqueada: pertenece a una WO ya enviada al laboratorio.'
@@ -1226,6 +1236,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                                     }
                                                 })
                                                 ->when($record, fn($q) => $q->where('id', '!=', $record->id))
+                                                ->select(['id', 'sample_number', 'from_depth', 'to_depth'])
                                                 ->orderBy('sample_number', 'asc')
                                                 ->get()
                                                 ->mapWithKeys(function ($s) {
@@ -1370,6 +1381,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                         return $record;
                     })
                     ->after(function (DrillHoleSample $record, Page $livewire) {
+                        unset(static::$orderedSampleIdsCache[$record->barreno_id]);
                         app(SampleValidationService::class)->validateDraftsForBarreno($record->barreno_id);
                         if (method_exists($livewire, 'flushCachedTableRecords')) {
                             $livewire->flushCachedTableRecords();
@@ -1382,8 +1394,8 @@ class AgileCapture extends Page implements HasForms, HasTable
                     }),
                 DeleteAction::make()
                     ->label('Eliminar')
-                    ->visible(fn (): bool => !static::isCoreshackUser())
-                    ->authorize(fn (DrillHoleSample $record): bool => !static::isCoreshackUser())
+                    ->visible(fn (): bool => !$isCoreshack)
+                    ->authorize(fn (DrillHoleSample $record): bool => !$isCoreshack)
                     ->disabled(fn (DrillHoleSample $record): bool => $record->isSent())
                     ->tooltip(fn (DrillHoleSample $record): ?string => $record->isSent()
                         ? 'No se puede eliminar: esta muestra pertenece a una WO ya enviada al laboratorio.'
@@ -2183,11 +2195,61 @@ class AgileCapture extends Page implements HasForms, HasTable
         return $this->getBarrenoMetrics()['pending_qc'];
     }
 
+    public bool $pendingTableRefreshAfterModalClose = false;
+
+    protected static array $orderedSampleIdsCache = [];
+
     #[On('qc-photos-updated')]
     public function onQcPhotosUpdated(): void
     {
         $this->cachedBarrenoMetrics = null;
         $this->flushCachedTableRecords();
+        if (! empty($this->mountedActions)) {
+            $this->pendingTableRefreshAfterModalClose = true;
+        }
+    }
+
+    public function mountAction(string $name, array $arguments = [], array $context = []): mixed
+    {
+        if (($context['table'] ?? false) && ! empty($this->mountedActions)) {
+            $this->mountedActions = [];
+            $this->cachedMountedActions = null;
+
+            foreach (array_keys($this->cachedSchemas ?? []) as $schemaName) {
+                if (str_starts_with((string) $schemaName, 'mountedActionSchema')) {
+                    unset($this->cachedSchemas[$schemaName]);
+                }
+            }
+        }
+
+        return parent::mountAction($name, $arguments, $context);
+    }
+
+    protected function resolveTableAction(array $action, array $parentActions): TableAction
+    {
+        return parent::resolveTableAction($action, $parentActions)->getClone();
+    }
+
+    public function unmountAction(bool $canCancelParentActions = true): void
+    {
+        parent::unmountAction($canCancelParentActions);
+
+        if (! empty($this->mountedActions)) {
+            return;
+        }
+
+        if ($this->pendingTableRefreshAfterModalClose) {
+            $this->pendingTableRefreshAfterModalClose = false;
+
+            return;
+        }
+
+        if (! $canCancelParentActions) {
+            $hookClass = \Filament\Support\Livewire\Partials\PartialsComponentHook::class;
+            if (class_exists($hookClass) && method_exists($hookClass, 'skipPartialRender')) {
+                app($hookClass)->skipPartialRender($this);
+            }
+        }
     }
 
     public function navigateEditSample(int|string $targetSampleId): void
@@ -2200,7 +2262,11 @@ class AgileCapture extends Page implements HasForms, HasTable
 
     public static function getOrderedBarrenoSampleIds(int $barrenoId): array
     {
-        return DrillHoleSample::where('barreno_id', $barrenoId)
+        if (isset(static::$orderedSampleIdsCache[$barrenoId])) {
+            return static::$orderedSampleIdsCache[$barrenoId];
+        }
+
+        return static::$orderedSampleIdsCache[$barrenoId] = DrillHoleSample::where('barreno_id', $barrenoId)
             ->orderByRaw('CASE WHEN from_depth IS NULL THEN 1 ELSE 0 END, from_depth ASC, id ASC')
             ->pluck('id')
             ->toArray();
@@ -2301,6 +2367,7 @@ class AgileCapture extends Page implements HasForms, HasTable
             ->where('id', '!=', $record->id)
             ->whereNotNull('from_depth')
             ->whereNotNull('to_depth')
+            ->select(['id', 'sample_number', 'from_depth', 'to_depth'])
             ->orderBy('from_depth')
             ->get();
 

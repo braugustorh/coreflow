@@ -484,6 +484,23 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
         $barrenoId = (int)$this->record;
         $barrenoSedeId = $this->drillHole?->sede_id ?? $this->drillHole?->proyecto?->sede_id;
 
+        $standardNamesMap = null;
+        $resolveStandardName = function (?string $raw) use (&$standardNamesMap): ?string {
+            $key = mb_strtoupper(trim((string) $raw));
+            if ($key === '') {
+                return null;
+            }
+
+            if ($standardNamesMap === null) {
+                $standardNamesMap = [];
+                foreach (StandardSample::query()->pluck('standard_name') as $name) {
+                    $standardNamesMap[mb_strtoupper(trim((string) $name))] = $name;
+                }
+            }
+
+            return $standardNamesMap[$key] ?? null;
+        };
+
         return $table
             ->heading("Barreno: " . ($this->drillHole?->nombre_barreno ?? 'N/A'))
             ->description("Distrito: " . ($this->drillHole?->sede?->name ?? 'N/A') . " | Proyecto: " . ($this->drillHole?->proyecto?->nombre ?? 'N/A'))
@@ -492,21 +509,21 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                     ->where('barreno_id', $barrenoId)
                     ->where('status', 'draft')
                     ->where('capture_source', 'import')
-                    ->with(['standardSample', 'duplicateSample', 'barreno', 'workOrder', 'qcPhotos'])
+                    ->with(['standardSample', 'duplicateSample', 'barreno', 'workOrder'])
                     ->withCount('qcPhotos')
             )
             ->deferLoading()
             ->defaultSort('sample_number', 'asc')
-            ->defaultPaginationPageOption(75)
-            ->paginationPageOptions([50, 75, 100, 200])
+            ->defaultPaginationPageOption(750)
+            ->paginationPageOptions([50, 75, 100, 200, 750])
             ->columns([
                 // Columna 0: Índice correlativo (#)
                 Tables\Columns\TextColumn::make('rowIndex')
                     ->label('#')
                     ->rowIndex()
                     ->alignCenter()
-                    ->extraHeaderAttributes(['style' => 'position:sticky;left:0;z-index:3;background:inherit;width:44px;min-width:44px;'])
-                    ->extraAttributes(['style' => 'position:sticky;left:0;z-index:2;background:inherit;width:44px;min-width:44px;font-weight:600;color:#64748b;']),
+                    ->extraHeaderAttributes(['style' => 'position:sticky;left:0;z-index:20;width:44px;min-width:44px;'])
+                    ->extraAttributes(['style' => 'position:sticky;left:0;z-index:2;width:44px;min-width:44px;font-weight:600;color:#64748b;']),
 
                 // Columna 1: Estado de validación
                 Tables\Columns\IconColumn::make('has_errors')
@@ -522,8 +539,8 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                             ? implode("\n", $record->errors)
                             : 'Sin errores'
                     )
-                    ->extraHeaderAttributes(['style' => 'position:sticky;left:44px;z-index:3;background:inherit;width:36px;min-width:36px;'])
-                    ->extraAttributes(['style' => 'position:sticky;left:44px;z-index:2;background:inherit;width:36px;min-width:36px;']),
+                    ->extraHeaderAttributes(['style' => 'position:sticky;left:44px;z-index:20;width:36px;min-width:36px;'])
+                    ->extraAttributes(['style' => 'position:sticky;left:44px;z-index:2;width:36px;min-width:36px;']),
 
                 // Columna 2: No. Muestra
                 Tables\Columns\TextColumn::make('sample_number')
@@ -531,8 +548,8 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                     ->searchable()
                     ->sortable()
                     ->copyable()
-                    ->extraHeaderAttributes(['style' => 'position:sticky;left:80px;z-index:3;background:inherit;'])
-                    ->extraAttributes(['style' => 'position:sticky;left:80px;z-index:2;background:inherit;']),
+                    ->extraHeaderAttributes(['style' => 'position:sticky;left:80px;z-index:20;'])
+                    ->extraAttributes(['style' => 'position:sticky;left:80px;z-index:2;']),
 
                 // Intervalos
                 Tables\Columns\TextColumn::make('from_depth')
@@ -575,7 +592,7 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
 
                 Tables\Columns\TextColumn::make('control_type')
                     ->label('Control')
-                    ->formatStateUsing(function ($record) {
+                    ->formatStateUsing(function ($record) use ($resolveStandardName) {
                         $sampleType = strtoupper(trim((string) $record->sample_type));
                         if ($sampleType !== 'CONTROL') {
                             return '—';
@@ -592,7 +609,7 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                         if (str_contains($controlType, 'STAND') || $record->standard_sample_id) {
                             $standardName = $record->standardSample?->standard_name;
                             if (!$standardName && !empty($record->control_type) && !in_array($controlType, ['STANDARD', 'STAND'])) {
-                                $standardName = \App\Models\StandardSample::where('standard_name', $record->control_type)->value('standard_name');
+                                $standardName = $resolveStandardName($record->control_type);
                             }
                             return $standardName ?? $record->control_type ?? 'Standard';
                         }
@@ -600,14 +617,14 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                         // 3. Duplicado -> DUP-(y el numero de muestra a la que está haciendo referencia)
                         if (str_contains($controlType, 'DUP') || $record->duplicate_sample_id) {
                             $dupNumber = $record->duplicateSample?->sample_number;
-                            if (!$dupNumber && $record->duplicate_sample_id) {
+                            if (!$dupNumber && $record->duplicate_sample_id && !$record->relationLoaded('duplicateSample')) {
                                 $dupNumber = \App\Models\DrillHoleSample::where('id', $record->duplicate_sample_id)->value('sample_number');
                             }
                             return $dupNumber ? "DUP-{$dupNumber}" : 'DUP';
                         }
 
                         // Si por algún motivo tiene un valor libre que coincide con un estándar en BD
-                        $matchedStandard = \App\Models\StandardSample::where('standard_name', $record->control_type)->value('standard_name');
+                        $matchedStandard = $resolveStandardName($record->control_type);
                         if ($matchedStandard) {
                             return $matchedStandard;
                         }
@@ -661,6 +678,13 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                 QcPhotosAction::make(),
                 EditAction::make()
                     ->slideOver()
+                    ->modalAutofocus(false)
+                    ->extraModalWindowAttributes([
+                        'x-on:mousedown' => "if (\$event.target.closest('.fi-modal-close-btn')) \$event.preventDefault()",
+                    ])
+                    ->modalCancelAction(fn (Actions\Action $action) => $action->extraAttributes([
+                        'x-on:mousedown' => '$event.preventDefault()',
+                    ]))
                     ->disabled(fn(DrillHoleSample $record): bool => $record->isSent())
                     ->tooltip(fn(DrillHoleSample $record): ?string => $record->isSent()
                         ? 'Esta muestra está bloqueada: pertenece a una WO ya enviada al laboratorio.'
@@ -1204,9 +1228,57 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
         return $matched;
     }
 
+    public bool $pendingTableRefreshAfterModalClose = false;
+
     #[On('qc-photos-updated')]
     public function onQcPhotosUpdated(): void
     {
         $this->flushCachedTableRecords();
+        if (! empty($this->mountedActions)) {
+            $this->pendingTableRefreshAfterModalClose = true;
+        }
+    }
+
+    public function mountAction(string $name, array $arguments = [], array $context = []): mixed
+    {
+        if (($context['table'] ?? false) && ! empty($this->mountedActions)) {
+            $this->mountedActions = [];
+            $this->cachedMountedActions = null;
+
+            foreach (array_keys($this->cachedSchemas ?? []) as $schemaName) {
+                if (str_starts_with((string) $schemaName, 'mountedActionSchema')) {
+                    unset($this->cachedSchemas[$schemaName]);
+                }
+            }
+        }
+
+        return parent::mountAction($name, $arguments, $context);
+    }
+
+    protected function resolveTableAction(array $action, array $parentActions): Actions\Action
+    {
+        return parent::resolveTableAction($action, $parentActions)->getClone();
+    }
+
+    public function unmountAction(bool $canCancelParentActions = true): void
+    {
+        parent::unmountAction($canCancelParentActions);
+
+        if (! empty($this->mountedActions)) {
+            return;
+        }
+
+        if ($this->pendingTableRefreshAfterModalClose) {
+            $this->pendingTableRefreshAfterModalClose = false;
+
+            return;
+        }
+
+        if (! $canCancelParentActions) {
+            $hookClass = \Filament\Support\Livewire\Partials\PartialsComponentHook::class;
+            if (class_exists($hookClass) && method_exists($hookClass, 'skipPartialRender')) {
+                app($hookClass)->skipPartialRender($this);
+            }
+        }
     }
 }

@@ -128,6 +128,37 @@
         @livewire(\App\Filament\Resources\DrillHoleSampleResource\Widgets\DrillHoleSampleStats::class, ['barrenoId' => (int) $this->record], key('stats-barreno-' . $this->record))
     </div>
 
-    {{-- 4. Tabla de muestras --}}
-    {{ $this->table }}
+    {{-- 4. Tabla de muestras con encabezado fijo aislado --}}
+    <style>
+        .cf-review-sticky-table .fi-ta-content-ctn {
+            max-height: 75vh;
+            overflow-y: auto;
+            overflow-x: auto;
+        }
+
+        .cf-review-sticky-table .fi-ta-table > thead th {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            background-color: var(--gray-50, #f9fafb);
+            box-shadow: inset 0 -1px 0 #e5e7eb;
+        }
+
+        .dark .cf-review-sticky-table .fi-ta-table > thead th {
+            background-color: #1f1f23;
+            box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+        }
+
+        .cf-review-sticky-table .fi-ta-table > tbody td[style*="position:sticky"] {
+            background-color: #ffffff;
+        }
+
+        .dark .cf-review-sticky-table .fi-ta-table > tbody td[style*="position:sticky"] {
+            background-color: var(--gray-900, #18181b);
+        }
+    </style>
+
+    <div class="cf-review-sticky-table">
+        {{ $this->table }}
+    </div>
 </x-filament-panels::page>

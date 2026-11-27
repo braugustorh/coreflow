@@ -249,6 +249,7 @@ class DrillHoleSampleResource extends Resource
                                 })
                                 ->when($record, fn($q) => $q->where('id', '!=', $record->id))
                                 ->whereNotNull('sample_number')
+                                ->select(['id', 'sample_number', 'from_depth', 'to_depth'])
                                 ->orderBy('sample_number', 'asc')
                                 ->get()
                                 ->mapWithKeys(function ($s) {
