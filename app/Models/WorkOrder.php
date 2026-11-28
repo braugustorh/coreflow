@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
@@ -29,6 +30,11 @@ class WorkOrder extends Model
     public function drillHoleSamples(): HasMany
     {
         return $this->hasMany(DrillHoleSample::class);
+    }
+
+    public function firstSample(): HasOne
+    {
+        return $this->hasOne(DrillHoleSample::class)->oldestOfMany('id');
     }
 
     // ─── Scopes ──────────────────────────────────────────────────────────────

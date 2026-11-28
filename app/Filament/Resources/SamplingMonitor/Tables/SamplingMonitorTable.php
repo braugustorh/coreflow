@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\SamplingMonitor\Tables;
 
 use App\Filament\Actions\ExportFormatsAction;
+use App\Models\DrillHole;
 use App\Models\DrillHoleSample;
 use App\Models\SampleSetting;
 use App\Models\User;
@@ -36,6 +37,14 @@ class SamplingMonitorTable
             ->query(
                 // Query base sobre WorkOrders que tienen muestras asignadas
                 WorkOrder::query()
+                    ->select('work_orders.*')
+                    ->addSelect([
+                        'first_core_size' => DrillHoleSample::select('core_size')
+                            ->whereColumn('work_order_id', 'work_orders.id')
+                            ->whereNotNull('core_size')
+                            ->limit(1),
+                    ])
+                    ->with(['firstSample.barreno', 'firstSample.proyecto'])
                     ->withMin('drillHoleSamples', 'from_depth')
                     ->withMax('drillHoleSamples', 'to_depth')
                     ->withSum('drillHoleSamples', 'weight')
@@ -54,6 +63,8 @@ class SamplingMonitorTable
             )
             ->defaultSort('created_at', 'desc')
             ->deferLoading()
+            ->paginationPageOptions([50, 100, 250, 'all'])
+            ->defaultPaginationPageOption('all')
             ->columns([
                 // ── Datos de identificación ──────────────────────────────────
 
@@ -69,12 +80,13 @@ class SamplingMonitorTable
 
                 TextColumn::make('barreno_nombre')
                     ->label('Barreno')
-                    ->getStateUsing(
-                        fn(WorkOrder $record): string =>
-                        $record->drillHoleSamples()
-                            ->with('barreno')
-                            ->first()?->barreno?->nombre_barreno ?? '—'
-                    )
+                    ->getStateUsing(function (WorkOrder $record): string {
+                        $sample = $record->relationLoaded('firstSample')
+                            ? $record->firstSample
+                            : $record->drillHoleSamples()->with('barreno')->first();
+
+                        return $sample?->barreno?->nombre_barreno ?? '—';
+                    })
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         return $query->whereHas(
                             'drillHoleSamples.barreno',
@@ -87,12 +99,13 @@ class SamplingMonitorTable
 
                 TextColumn::make('proyecto_nombre')
                     ->label('Proyecto')
-                    ->getStateUsing(
-                        fn(WorkOrder $record): string =>
-                        $record->drillHoleSamples()
-                            ->with('proyecto')
-                            ->first()?->proyecto?->nombre ?? '—'
-                    )
+                    ->getStateUsing(function (WorkOrder $record): string {
+                        $sample = $record->relationLoaded('firstSample')
+                            ? $record->firstSample
+                            : $record->drillHoleSamples()->with('proyecto')->first();
+
+                        return $sample?->proyecto?->nombre ?? '—';
+                    })
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         return $query->whereHas(
                             'drillHoleSamples.proyecto',
@@ -172,9 +185,9 @@ class SamplingMonitorTable
                     ->label('Material')
                     ->getStateUsing(
                         fn(WorkOrder $record): string =>
-                        $record->drillHoleSamples()
-                            ->whereNotNull('core_size')
-                            ->value('core_size') ?? '—'
+                        array_key_exists('first_core_size', $record->getAttributes())
+                            ? ($record->getAttribute('first_core_size') ?? '—')
+                            : ($record->drillHoleSamples()->whereNotNull('core_size')->value('core_size') ?? '—')
                     )
                     ->badge()
                     ->color(fn(string $state): string => match ($state) {
@@ -243,7 +256,7 @@ class SamplingMonitorTable
                     ->placeholder('Seleccionar...')
                     ->getStateUsing(
                         fn(WorkOrder $record): ?string =>
-                        $record->coreshack ?? $record->drillHoleSamples()->value('coreshack')
+                        $record->coreshack ?? self::resolveFirstSampleValue($record, 'coreshack')
                     )
                     ->updateStateUsing(function (WorkOrder $record, ?string $state): void {
                         $record->update(['coreshack' => $state]);
@@ -260,7 +273,7 @@ class SamplingMonitorTable
                     ])
                     ->getStateUsing(
                         fn(WorkOrder $record): ?string =>
-                        $record->drillHoleSamples()->value('hole_status')
+                        self::resolveFirstSampleValue($record, 'hole_status')
                     )
                     ->updateStateUsing(function (WorkOrder $record, ?string $state): void {
                         DrillHoleSample::where('work_order_id', $record->id)
@@ -278,13 +291,11 @@ class SamplingMonitorTable
 
                 TextColumn::make('sent_date_display')
                     ->label('Fecha de Envío')
-                    ->getStateUsing(
-                        fn(WorkOrder $record): ?string =>
-                        optional($record->drillHoleSamples()->value('sent_date'))
-                        ? \Carbon\Carbon::parse($record->drillHoleSamples()->value('sent_date'))
-                            ->format('d/m/Y')
-                        : '—'
-                    )
+                    ->getStateUsing(function (WorkOrder $record): ?string {
+                        $sentDate = self::resolveFirstSampleValue($record, 'sent_date');
+
+                        return $sentDate ? Carbon::parse($sentDate)->format('d/m/Y') : '—';
+                    })
                     ->placeholder('—'),
 
                 SelectColumn::make('bags_sacks_status_display')
@@ -296,7 +307,7 @@ class SamplingMonitorTable
                     ])
                     ->getStateUsing(
                         fn(WorkOrder $record): ?string =>
-                        $record->drillHoleSamples()->value('bags_sacks_status')
+                        self::resolveFirstSampleValue($record, 'bags_sacks_status')
                     )
                     ->updateStateUsing(function (WorkOrder $record, ?string $state): void {
                         DrillHoleSample::where('work_order_id', $record->id)
@@ -311,7 +322,7 @@ class SamplingMonitorTable
                     ])
                     ->getStateUsing(
                         fn(WorkOrder $record): ?string =>
-                        $record->drillHoleSamples()->value('responsible_supervisor')
+                        self::resolveFirstSampleValue($record, 'responsible_supervisor')
                     )
                     ->updateStateUsing(function (WorkOrder $record, ?string $state): void {
                         DrillHoleSample::where('work_order_id', $record->id)
@@ -327,7 +338,7 @@ class SamplingMonitorTable
                     ])
                     ->getStateUsing(
                         fn(WorkOrder $record): ?string =>
-                        $record->drillHoleSamples()->value('sampling_status')
+                        self::resolveFirstSampleValue($record, 'sampling_status')
                     )
                     ->updateStateUsing(function (WorkOrder $record, ?string $state): void {
                         DrillHoleSample::where('work_order_id', $record->id)
@@ -338,7 +349,7 @@ class SamplingMonitorTable
                     ->label('RUSH')
                     ->getStateUsing(
                         fn(WorkOrder $record): bool =>
-                        (bool) $record->drillHoleSamples()->value('rush')
+                        (bool) self::resolveFirstSampleValue($record, 'rush')
                     )
                     ->updateStateUsing(function (WorkOrder $record, bool $state): void {
                         DrillHoleSample::where('work_order_id', $record->id)
@@ -349,7 +360,7 @@ class SamplingMonitorTable
                     ->label('Comentarios')
                     ->getStateUsing(
                         fn(WorkOrder $record): ?string =>
-                        $record->drillHoleSamples()->value('comentarios')
+                        self::resolveFirstSampleValue($record, 'comentarios')
                     )
                     ->updateStateUsing(function (WorkOrder $record, ?string $state): void {
                         DrillHoleSample::where('work_order_id', $record->id)
@@ -361,6 +372,26 @@ class SamplingMonitorTable
             // ── Filtros ───────────────────────────────────────────────────────
 
             ->filters([
+                SelectFilter::make('barreno_id')
+                    ->label('Barreno')
+                    ->placeholder('Todos los barrenos')
+                    ->searchable()
+                    ->options(
+                        fn(): array => DrillHole::query()
+                            ->whereHas('drillHoleSamples', fn(Builder $q) => $q->whereNotNull('work_order_id'))
+                            ->orderBy('nombre_barreno')
+                            ->pluck('nombre_barreno', 'id')
+                            ->all()
+                    )
+                    ->query(
+                        fn(Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                            ? $query->whereHas(
+                                'drillHoleSamples',
+                                fn(Builder $q) => $q->where('barreno_id', $data['value'])
+                            )
+                            : $query
+                    ),
+
                 SelectFilter::make('coreshack')
                     ->label('Coreshack')
                     ->options([
@@ -607,9 +638,9 @@ class SamplingMonitorTable
                 ExportFormatsAction::make(),
 
                 Action::make('send_order')
-                    ->label(fn (WorkOrder $record): string => (bool) $record->drillHoleSamples()->value('is_archived') ? 'Devolver' : 'Enviar')
-                    ->icon(fn (WorkOrder $record): string => (bool) $record->drillHoleSamples()->value('is_archived') ? 'heroicon-o-arrow-uturn-left' : 'heroicon-o-paper-airplane')
-                    ->color(fn (WorkOrder $record): string => (bool) $record->drillHoleSamples()->value('is_archived') ? 'gray' : 'success')
+                    ->label(fn (WorkOrder $record): string => (bool) self::resolveFirstSampleValue($record, 'is_archived') ? 'Devolver' : 'Enviar')
+                    ->icon(fn (WorkOrder $record): string => (bool) self::resolveFirstSampleValue($record, 'is_archived') ? 'heroicon-o-arrow-uturn-left' : 'heroicon-o-paper-airplane')
+                    ->color(fn (WorkOrder $record): string => (bool) self::resolveFirstSampleValue($record, 'is_archived') ? 'gray' : 'success')
                     ->modalHeading(function (WorkOrder $record): string {
                         $isArchived = (bool) $record->drillHoleSamples()->value('is_archived');
                         if ($isArchived) {
@@ -787,6 +818,19 @@ class SamplingMonitorTable
             ->toolbarActions([
                 \Filament\Actions\BulkActionGroup::make([]),
             ]);
+    }
+
+    /**
+     * Lee un atributo de la primera muestra ya precargada en memoria,
+     * con fallback a consulta directa si la relación no fue eager-loaded.
+     */
+    private static function resolveFirstSampleValue(WorkOrder $record, string $attribute): mixed
+    {
+        if ($record->relationLoaded('firstSample')) {
+            return $record->firstSample?->{$attribute};
+        }
+
+        return $record->drillHoleSamples()->value($attribute);
     }
 
     /**
