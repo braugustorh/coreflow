@@ -1197,7 +1197,7 @@
         .cf-agile-sticky-table .fi-ta-table > thead th {
             position: sticky;
             top: 0;
-            z-index: 5;
+            z-index: 15;
             background-color: var(--gray-50, #f9fafb);
             box-shadow: inset 0 -1px 0 #e5e7eb;
         }

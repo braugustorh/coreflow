@@ -816,12 +816,14 @@ class AgileCapture extends Page implements HasForms, HasTable
             ->columns([
                 TextColumn::make('rowIndex')
                     ->label('#')
-                    ->rowIndex(),
+                    ->rowIndex()
+                    ->sticky(),
                 TextColumn::make('sample_number')
                     ->label('Sample Number')
                     ->searchable()
                     ->sortable()
-                    ->toggleable(fn () => !$isCoreshack),
+                    ->toggleable(fn () => !$isCoreshack)
+                    ->sticky(),
                 TextColumn::make('from_depth')
                     ->label('From')
                     ->numeric(2)
