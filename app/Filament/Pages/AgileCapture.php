@@ -1003,7 +1003,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->step(0.01)
                                         ->required(fn (?DrillHoleSample $record) => $record?->sample_type !== 'Control')
                                         ->disabled(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control')
-                                        ->live(onBlur: true)
+                                        ->live(debounce: 500)
                                         ->afterStateUpdated(function (Get $get, Set $set, ?string $state) {
                                             $from = is_numeric($state) ? (float) $state : null;
                                             $to = is_numeric($get('to_depth')) ? (float) $get('to_depth') : null;
@@ -1046,7 +1046,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->step(0.01)
                                         ->required(fn (?DrillHoleSample $record) => $record?->sample_type !== 'Control')
                                         ->disabled(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control')
-                                        ->live(onBlur: true)
+                                        ->live(debounce: 500)
                                         ->afterStateUpdated(function (Get $get, Set $set, ?string $state) {
                                             $to = is_numeric($state) ? (float) $state : null;
                                             $from = is_numeric($get('from_depth')) ? (float) $get('from_depth') : null;
@@ -1105,7 +1105,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->numeric()
                                         ->step(0.01)
                                         ->disabled(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control')
-                                        ->live(onBlur: true)
+                                        ->live(debounce: 500)
                                         ->afterStateUpdated(function (Get $get, Set $set) {
                                             static::maybeAutofillLowRecoveryComment($get, $set);
                                         })
@@ -1148,7 +1148,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->numeric()
                                         ->step(0.001)
                                         ->rules(['decimal:0,3'])
-                                        ->live(onBlur: true)
+                                        ->live(debounce: 500)
                                         ->columnSpan(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control' ? 1 : 2)
                                         ->helperText(function () {
                                             $min = SampleSetting::getSettings()->min_sample_weight ?? 0.50;
@@ -1308,6 +1308,17 @@ class AgileCapture extends Page implements HasForms, HasTable
                         }
                         return $actions;
                     })
+                    ->mutateDataUsing(function (?DrillHoleSample $record, array $data): array {
+                        if ($record?->sample_type !== 'Control'
+                            && isset($data['from_depth'], $data['to_depth'])
+                            && is_numeric($data['from_depth'])
+                            && is_numeric($data['to_depth'])
+                        ) {
+                            $data['length'] = round((float) $data['to_depth'] - (float) $data['from_depth'], 2);
+                        }
+
+                        return $data;
+                    })
                     ->before(function (EditAction $action, DrillHoleSample $record, array $data) {
                         if ($record->sample_type === 'Control') {
                             $ctrl = strtoupper(trim((string)($data['control_type'] ?? '')));
@@ -1382,6 +1393,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                     })
                     ->after(function (DrillHoleSample $record, Page $livewire) {
                         unset(static::$orderedSampleIdsCache[$record->barreno_id]);
+                        $this->cachedBarrenoMetrics = null;
                         app(SampleValidationService::class)->validateDraftsForBarreno($record->barreno_id);
                         if (method_exists($livewire, 'flushCachedTableRecords')) {
                             $livewire->flushCachedTableRecords();
@@ -2220,14 +2232,20 @@ class AgileCapture extends Page implements HasForms, HasTable
                     unset($this->cachedSchemas[$schemaName]);
                 }
             }
+
+            $this->table = $this->table($this->makeTable());
         }
 
         return parent::mountAction($name, $arguments, $context);
     }
 
-    protected function resolveTableAction(array $action, array $parentActions): TableAction
+    public function replaceMountedAction(string $name, array $arguments = [], array $context = []): void
     {
-        return parent::resolveTableAction($action, $parentActions)->getClone();
+        if ($context['table'] ?? false) {
+            $this->table = $this->table($this->makeTable());
+        }
+
+        parent::replaceMountedAction($name, $arguments, $context);
     }
 
     public function unmountAction(bool $canCancelParentActions = true): void

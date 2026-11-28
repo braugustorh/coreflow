@@ -1250,14 +1250,20 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                     unset($this->cachedSchemas[$schemaName]);
                 }
             }
+
+            $this->table = $this->table($this->makeTable());
         }
 
         return parent::mountAction($name, $arguments, $context);
     }
 
-    protected function resolveTableAction(array $action, array $parentActions): Actions\Action
+    public function replaceMountedAction(string $name, array $arguments = [], array $context = []): void
     {
-        return parent::resolveTableAction($action, $parentActions)->getClone();
+        if ($context['table'] ?? false) {
+            $this->table = $this->table($this->makeTable());
+        }
+
+        parent::replaceMountedAction($name, $arguments, $context);
     }
 
     public function unmountAction(bool $canCancelParentActions = true): void
