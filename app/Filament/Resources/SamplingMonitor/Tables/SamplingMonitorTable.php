@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\SamplingMonitor\Tables;
 
 use App\Filament\Actions\ExportFormatsAction;
+use App\Filament\Actions\PreviewSacksAction;
 use App\Models\DrillHole;
 use App\Models\DrillHoleSample;
 use App\Models\SampleSetting;
@@ -634,6 +635,8 @@ class SamplingMonitorTable
                             return null;
                         }
                     }),
+
+                PreviewSacksAction::make(),
 
                 ExportFormatsAction::make(),
 

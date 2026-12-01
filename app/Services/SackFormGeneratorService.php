@@ -80,6 +80,173 @@ class SackFormGeneratorService
     }
 
     /**
+     * Prepara los datos enriquecidos para la vista previa visual del acomodo de costales.
+     * Reutiliza exactamente el mismo empaque y orden de prepareData() (paridad 1:1 con PDF y Excel),
+     * agregando metadatos solo visuales: peso vs límite, CoreSize + metraje y tipo de control QC.
+     *
+     * @return array<string, mixed>
+     */
+    public function preparePreviewData(WorkOrder $workOrder): array
+    {
+        $data = $this->prepareData($workOrder);
+        $data['samples']->loadMissing('standardSample');
+
+        $settings      = SampleSetting::getSettings();
+        $maxWeight     = (float) ($settings->max_sack_weight ?? 25.0);
+        $defaultWeight = (float) config('coreflow.default_sample_weight', 1.0);
+
+        $samplesQueue = [];
+        foreach ($data['samples'] as $sample) {
+            $samplesQueue[(string) $sample->sample_number][] = $sample;
+        }
+
+        $previewSacks         = [];
+        $totalWeight          = 0.0;
+        $blankCount           = 0;
+        $standardCount        = 0;
+        $duplicateCount       = 0;
+        $originalCount        = 0;
+        $estimatedWeightCount = 0;
+
+        foreach ($data['sacks'] as $sack) {
+            $items              = [];
+            $sackMeters         = 0.0;
+            $sackCoreSize       = null;
+            $hasEstimatedWeight = false;
+
+            foreach ($sack['samples'] as $sampleCode) {
+                $codeKey = (string) $sampleCode;
+                $sample  = !empty($samplesQueue[$codeKey]) ? array_shift($samplesQueue[$codeKey]) : null;
+
+                $explicitCore = $sample ? $this->resolveExplicitCoreSize($sample) : null;
+                if ($sackCoreSize === null && $explicitCore !== null) {
+                    $sackCoreSize = $explicitCore;
+                }
+
+                $meters     = $sample ? $this->resolveSampleLength($sample) : 0.0;
+                $sackMeters = round($sackMeters + $meters, 2);
+
+                $sampleWeight = $sample ? $this->resolveSampleWeight($sample, $settings, $defaultWeight) : 0.0;
+                $isEstimated  = $sample ? (empty($sample->weight) || (float) $sample->weight <= 0) : true;
+                if ($isEstimated) {
+                    $hasEstimatedWeight = true;
+                    $estimatedWeightCount++;
+                }
+
+                $control = $sample
+                    ? $this->resolveControlMeta($sample)
+                    : ['type' => null, 'label' => null, 'short' => null, 'detail' => null];
+
+                match ($control['type']) {
+                    'BLANK'     => $blankCount++,
+                    'STANDARD'  => $standardCount++,
+                    'DUPLICATE' => $duplicateCount++,
+                    default     => $originalCount++,
+                };
+
+                $items[] = [
+                    'sample_number'       => $sampleCode,
+                    'is_series_start'     => !empty($data['seriesStarts'][$sampleCode]),
+                    'control_type'        => $control['type'],
+                    'control_label'       => $control['label'],
+                    'control_short'       => $control['short'],
+                    'control_detail'      => $control['detail'],
+                    'core_size'           => $explicitCore,
+                    'meters'              => round($meters, 2),
+                    'weight'              => round($sampleWeight, 3),
+                    'is_estimated_weight' => $isEstimated,
+                ];
+            }
+
+            $sackWeight   = round((float) $sack['weight'], 2);
+            $totalWeight  = round($totalWeight + (float) $sack['weight'], 2);
+            $weightPct    = $maxWeight > 0 ? min(100.0, round(((float) $sack['weight'] / $maxWeight) * 100, 1)) : 0.0;
+
+            $previewSacks[] = [
+                'number'               => $sack['number'],
+                'weight'               => $sackWeight,
+                'max_weight'           => round($maxWeight, 2),
+                'weight_pct'           => $weightPct,
+                'core_size'            => $sackCoreSize,
+                'total_meters'         => round($sackMeters, 2),
+                'max_meters'           => $this->coreSizeMaxMeters($sackCoreSize),
+                'sample_count'         => count($items),
+                'has_estimated_weight' => $hasEstimatedWeight,
+                'items'                => $items,
+            ];
+        }
+
+        return $data + [
+            'previewSacks' => $previewSacks,
+            'maxWeight'    => round($maxWeight, 2),
+            'totalWeight'  => round($totalWeight, 2),
+            'summary'      => [
+                'originals'         => $originalCount,
+                'blanks'            => $blankCount,
+                'standards'         => $standardCount,
+                'duplicates'        => $duplicateCount,
+                'estimated_weights' => $estimatedWeightCount,
+            ],
+        ];
+    }
+
+    /**
+     * Límite referencial de metraje por costal según diámetro de núcleo.
+     */
+    private function coreSizeMaxMeters(?string $coreSize): ?float
+    {
+        return match ($coreSize) {
+            'PQ'    => 4.0,
+            'HQ'    => 6.0,
+            'NQ'    => 10.0,
+            'BQ'    => 12.0,
+            default => null,
+        };
+    }
+
+    /**
+     * Resuelve la etiqueta visual de control QA/QC para la vista previa de costales.
+     *
+     * @return array{type: ?string, label: ?string, short: ?string, detail: ?string}
+     */
+    private function resolveControlMeta(DrillHoleSample $sample): array
+    {
+        if ($sample->isBlank()) {
+            return [
+                'type'   => 'BLANK',
+                'label'  => 'Blanco',
+                'short'  => 'BLK',
+                'detail' => trim((string) ($sample->control_type ?: 'Blanco')),
+            ];
+        }
+
+        if ($sample->isStandard()) {
+            return [
+                'type'   => 'STANDARD',
+                'label'  => 'Estándar',
+                'short'  => 'STD',
+                'detail' => trim((string) ($sample->standardSample?->standard_name ?: $sample->control_type ?: 'Estándar')),
+            ];
+        }
+
+        if ($sample->isDuplicate()) {
+            return [
+                'type'   => 'DUPLICATE',
+                'label'  => 'Duplicado',
+                'short'  => 'DUP',
+                'detail' => trim((string) ($sample->control_type ?: 'Duplicado')),
+            ];
+        }
+
+        return [
+            'type'   => null,
+            'label'  => null,
+            'short'  => null,
+            'detail' => null,
+        ];
+    }
+
+    /**
      * Genera y retorna el binario PDF del Registro de Costales para integrarlo en el expediente unificado.
      */
     public function generatePdfBinary(WorkOrder $workOrder): string
