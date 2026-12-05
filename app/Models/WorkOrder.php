@@ -37,6 +37,13 @@ class WorkOrder extends Model
         return $this->hasOne(DrillHoleSample::class)->oldestOfMany('id');
     }
 
+    public function sackItems(): HasMany
+    {
+        return $this->hasMany(WorkOrderSackItem::class)
+            ->orderBy('sack_number')
+            ->orderBy('position');
+    }
+
     // ─── Scopes ──────────────────────────────────────────────────────────────
 
     /**
@@ -201,8 +208,62 @@ class WorkOrder extends Model
         'supervisor',
     ];
 
+    /** Roles de Administrador autorizados para modificar acomodo de costales incluso en órdenes enviadas. */
+    public const SACK_LAYOUT_ADMIN_ROLES = [
+        'super_admin',
+        'Admin CoreFlow',
+        'Administrador',
+        'Admin',
+    ];
+
     /** Estatus de WO que bloquean eliminar/desasociar (completada / liberada). */
     public const LOCKING_STATUSES = ['Liberado', 'Barreno completo en Lab'];
+
+    /**
+     * Indica si la Work Order ya fue enviada al laboratorio (bandera en WO o muestras archivadas).
+     */
+    public function isDispatchedToLab(): bool
+    {
+        return (bool) $this->sent_to_lab
+            || $this->drillHoleSamples()->where('is_archived', true)->exists();
+    }
+
+    /**
+     * Indica si el usuario tiene rol de Administrador para gestionar acomodo de costales sin restricción de envío.
+     */
+    public static function userIsSackLayoutAdmin(?\Illuminate\Contracts\Auth\Authenticatable $user = null): bool
+    {
+        $user ??= auth()->user();
+
+        return $user && method_exists($user, 'hasRole') && $user->hasRole(self::SACK_LAYOUT_ADMIN_ROLES);
+    }
+
+    /**
+     * Motivo por el cual el usuario NO puede importar o restablecer el acomodo de costales
+     * (null si la operación está permitida).
+     */
+    public function getSackLayoutLockReason(?\Illuminate\Contracts\Auth\Authenticatable $user = null): ?string
+    {
+        $user ??= auth()->user();
+        if (! $user) {
+            return 'Debes iniciar sesión para modificar el acomodo de costales.';
+        }
+
+        if ($this->isDispatchedToLab() && ! self::userIsSackLayoutAdmin($user)) {
+            return 'La Work Order ya fue enviada al laboratorio. Solo un Administrador puede modificar su acomodo de costales.';
+        }
+
+        if (! self::userCanDownloadFormats($user) && ! self::userIsSackLayoutAdmin($user)) {
+            return 'No tienes permisos para modificar el acomodo de costales.';
+        }
+
+        return null;
+    }
+
+    public function userCanModifySackLayout(?\Illuminate\Contracts\Auth\Authenticatable $user = null): bool
+    {
+        return $this->getSackLayoutLockReason($user) === null;
+    }
 
     /**
      * Indica si el usuario puede eliminar WOs o desasociar sus muestras.
@@ -270,6 +331,8 @@ class WorkOrder extends Model
             }
 
             $count = DrillHoleSample::whereIn('id', $ids)->update(['work_order_id' => null]);
+
+            WorkOrderSackItem::where('work_order_id', $this->id)->delete();
 
             $this->forceFill(['samples_quantity' => 0])->save();
 

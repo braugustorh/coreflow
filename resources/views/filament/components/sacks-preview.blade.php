@@ -1,12 +1,17 @@
 @php
-    $previewSacks = $previewSacks ?? [];
-    $summary      = $summary ?? [];
-    $maxWeight    = (float) ($maxWeight ?? 25.0);
-    $totalWeight  = (float) ($totalWeight ?? 0.0);
-    $totalSamples = (int) ($totalSamples ?? 0);
-    $totalSacks   = (int) ($totalSacks ?? count($previewSacks));
-    $hasError     = !empty($error) || empty($previewSacks);
-    $blocks       = array_chunk($previewSacks, 5);
+    $previewSacks    = $previewSacks ?? [];
+    $overweightSacks = $overweightSacks ?? [];
+    $summary         = $summary ?? [];
+    $maxWeight       = (float) ($maxWeight ?? 25.0);
+    $totalWeight     = (float) ($totalWeight ?? 0.0);
+    $totalSamples    = (int) ($totalSamples ?? 0);
+    $totalSacks      = (int) ($totalSacks ?? count($previewSacks));
+    $layoutSource    = $layoutSource ?? 'automatic';
+    $importedByName  = $importedByName ?? null;
+    $importedAt      = $importedAt ?? null;
+    $hasStaleImport  = (bool) ($hasStaleImport ?? false);
+    $hasError        = !empty($error) || empty($previewSacks);
+    $blocks          = array_chunk($previewSacks, 5);
 @endphp
 
 <div class="sp-root">
@@ -33,6 +38,19 @@
                     <h2 class="sp-hero-title">
                         Orden de Trabajo
                         <span class="sp-wo-pill">{{ $workOrder->work_order_code }}</span>
+                        @if($layoutSource === 'imported')
+                            <span class="sp-source-badge sp-source-imported"
+                                  title="Importado por {{ $importedByName ?? 'Usuario' }}{{ !empty($importedAt) ? " el {$importedAt}" : '' }}">
+                                ✓ Acomodo Real Importado
+                                @if(!empty($importedByName))
+                                    <small>· {{ $importedByName }}{{ !empty($importedAt) ? " ({$importedAt})" : '' }}</small>
+                                @endif
+                            </span>
+                        @else
+                            <span class="sp-source-badge sp-source-automatic">
+                                Acomodo Automático
+                            </span>
+                        @endif
                     </h2>
                 </div>
                 <div class="sp-meta-chips">
@@ -109,6 +127,36 @@
             @endif
         </section>
 
+        @if($hasStaleImport)
+            <div class="sp-alert sp-alert-warning" role="status">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
+                </svg>
+                <div>
+                    <strong>Acomodo anterior desactualizado:</strong>
+                    Las muestras de esta Work Order cambiaron después de la última importación. Se muestra temporalmente el acomodo automático; vuelve a importar la plantilla actualizada si deseas registrar un acomodo manual.
+                </div>
+            </div>
+        @endif
+
+        @if(!empty($overweightSacks))
+            @php
+                $overweightLabels = implode(', ', array_map(
+                    fn (array $s): string => "Costal {$s['number']} con " . number_format((float) $s['weight'], 2) . ' kg',
+                    $overweightSacks
+                ));
+            @endphp
+            <div class="sp-alert sp-alert-danger" role="alert">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
+                </svg>
+                <div>
+                    <strong>Advertencia de peso:</strong>
+                    {{ count($overweightSacks) }} costal(es) superan el límite configurado de {{ number_format($maxWeight, 2) }} kg ({{ $overweightLabels }}).
+                </div>
+            </div>
+        @endif
+
         {{-- Bloques de 5 costales (fieles al formato PDF/Excel) --}}
         <div class="sp-blocks">
             @foreach($blocks as $blockIndex => $blockSacks)
@@ -130,15 +178,17 @@
                     <div class="sp-block-grid">
                         @foreach($blockSacks as $sack)
                             @php
-                                $pct = (float) ($sack['weight_pct'] ?? 0);
-                                $weightState = $pct > 95 ? 'high' : ($pct >= 80 ? 'mid' : 'low');
-                                $coreSize = $sack['core_size'] ?? null;
-                                $coreClass = $coreSize ? strtolower($coreSize) : 'control';
-                                $totalMeters = (float) ($sack['total_meters'] ?? 0);
-                                $maxMeters = $sack['max_meters'] ?? null;
+                                $pct          = (float) ($sack['weight_pct'] ?? 0);
+                                $displayPct   = (float) ($sack['raw_weight_pct'] ?? $pct);
+                                $isOverweight = !empty($sack['is_overweight']);
+                                $weightState  = $isOverweight || $displayPct > 95 ? 'high' : ($displayPct >= 80 ? 'mid' : 'low');
+                                $coreSize     = $sack['core_size'] ?? null;
+                                $coreClass    = $coreSize ? strtolower($coreSize) : 'control';
+                                $totalMeters  = (float) ($sack['total_meters'] ?? 0);
+                                $maxMeters    = $sack['max_meters'] ?? null;
                             @endphp
 
-                            <article class="sp-sack-card">
+                            <article class="sp-sack-card {{ $isOverweight ? 'is-overweight' : '' }}">
                                 <header class="sp-sack-header">
                                     <span class="sp-sack-title">COSTAL {{ $sack['number'] }}</span>
                                     <span class="sp-sack-count" title="{{ $sack['sample_count'] }} muestra(s) en este costal">
@@ -173,7 +223,7 @@
                                             <strong>{{ number_format($sack['weight'], 2) }}</strong>
                                             <span class="sp-weight-max">/ {{ number_format($sack['max_weight'], 2) }} kg</span>
                                         </span>
-                                        <span class="sp-weight-pct sp-pct-{{ $weightState }}">{{ number_format($pct, 0) }}%</span>
+                                        <span class="sp-weight-pct sp-pct-{{ $weightState }}">{{ number_format($displayPct, 0) }}%</span>
                                     </div>
 
                                     <div class="sp-progress-track" role="progressbar"
@@ -181,7 +231,7 @@
                                          aria-valuemin="0"
                                          aria-valuemax="{{ number_format($sack['max_weight'], 2) }}"
                                          aria-label="Peso del costal {{ $sack['number'] }}">
-                                        <div class="sp-progress-fill sp-fill-{{ $weightState }}" style="width: {{ $pct }}%;"></div>
+                                        <div class="sp-progress-fill sp-fill-{{ $weightState }}" style="width: {{ min(100, $pct) }}%;"></div>
                                     </div>
                                 </div>
 
@@ -394,6 +444,73 @@
     font-weight: 700;
     letter-spacing: 0.02em;
 }
+.sp-source-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.18rem 0.6rem;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+}
+.sp-source-badge small {
+    font-weight: 500;
+    opacity: 0.9;
+}
+.sp-source-imported {
+    background: rgba(16, 185, 129, 0.22);
+    border: 1px solid rgba(110, 231, 183, 0.5);
+    color: #d1fae5;
+}
+.sp-source-automatic {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #e2e8f0;
+}
+
+/* Alerts */
+.sp-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.68rem 0.9rem;
+    border-radius: 10px;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    border: 1px solid transparent;
+}
+.sp-alert svg {
+    inline-size: 18px;
+    block-size: 18px;
+    flex-shrink: 0;
+    margin-block-start: 1px;
+    display: block;
+}
+.sp-alert-warning {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #92400e;
+}
+.sp-alert-warning svg { color: #d97706; }
+.sp-alert-danger {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #991b1b;
+}
+.sp-alert-danger svg { color: #dc2626; }
+.dark .sp-alert-warning {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(251, 191, 36, 0.35);
+    color: #fde68a;
+}
+.dark .sp-alert-warning svg { color: #fbbf24; }
+.dark .sp-alert-danger {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(248, 113, 113, 0.35);
+    color: #fecaca;
+}
+.dark .sp-alert-danger svg { color: #f87171; }
 .sp-meta-chips {
     display: flex;
     flex-wrap: wrap;
@@ -537,6 +654,14 @@
     grid-template-rows: auto auto 1fr;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
     min-inline-size: 0;
+}
+.sp-sack-card.is-overweight {
+    border-color: #ef4444;
+    box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.22);
+}
+.dark .sp-sack-card.is-overweight {
+    border-color: #f87171;
+    box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.25);
 }
 .sp-sack-header {
     background: var(--sp-navy);

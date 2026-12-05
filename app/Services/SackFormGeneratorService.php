@@ -6,6 +6,7 @@ use App\Models\DrillHoleSample;
 use App\Models\SampleSetting;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderSackItem;
 use Illuminate\Support\Carbon;
 use Exception;
 use Illuminate\Support\Facades\Log;
@@ -57,13 +58,72 @@ class SackFormGeneratorService
 
         $totalSamples = $samples->count();
 
-        // 3. Agrupar muestras en sacos (costales) aplicando el límite y factores configurados en Samples Settings
+        // 3. Agrupar muestras en sacos (costales): usar acomodo real importado si existe y está sincronizado,
+        // o calcular automáticamente aplicando las reglas configuradas en Samples Settings
         $settings      = SampleSetting::getSettings();
         $maxWeight     = (float) ($settings->max_sack_weight ?? 25.0);
         $defaultWeight = (float) config('coreflow.default_sample_weight', 1.0);
-        $sacks         = $this->buildSacks($samples, $maxWeight, $defaultWeight, $settings);
-        $totalSacks    = count($sacks);
-        $seriesStarts  = $this->detectSeriesStarts($samples);
+
+        $storedItems = WorkOrderSackItem::with('importer')
+            ->where('work_order_id', $workOrder->id)
+            ->orderBy('sack_number')
+            ->orderBy('position')
+            ->get();
+
+        $layoutSource   = 'automatic';
+        $importedByName = null;
+        $importedAt     = null;
+        $hasStaleImport = false;
+
+        if ($storedItems->isNotEmpty()) {
+            $storedSampleIds  = $storedItems->pluck('drill_hole_sample_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+            $currentSampleIds = $samples->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+
+            if ($storedSampleIds === $currentSampleIds) {
+                $samplesById    = $samples->keyBy('id');
+                $sacks          = [];
+                $orderedSamples = [];
+
+                foreach ($storedItems->groupBy('sack_number') as $sackNum => $group) {
+                    $codes      = [];
+                    $sackWeight = 0.0;
+
+                    foreach ($group as $item) {
+                        $s = $samplesById->get($item->drill_hole_sample_id);
+                        if (! $s) {
+                            continue;
+                        }
+                        $codes[]          = $s->sample_number;
+                        $sackWeight       = round($sackWeight + $this->resolveSampleWeight($s, $settings, $defaultWeight), 3);
+                        $orderedSamples[] = $s;
+                    }
+
+                    if (! empty($codes)) {
+                        $sacks[] = [
+                            'number'  => (int) $sackNum,
+                            'weight'  => $sackWeight,
+                            'samples' => $codes,
+                        ];
+                    }
+                }
+
+                $totalSacks     = count($sacks);
+                $seriesStarts   = $this->detectSeriesStarts($orderedSamples);
+                $layoutSource   = 'imported';
+                $firstItem      = $storedItems->first();
+                $importedByName = $firstItem?->importer?->name ?? 'Usuario';
+                $importedAt     = $firstItem?->created_at?->format('d/m/Y H:i');
+            } else {
+                $hasStaleImport = true;
+                $sacks          = $this->buildSacks($samples, $maxWeight, $defaultWeight, $settings);
+                $totalSacks     = count($sacks);
+                $seriesStarts   = $this->detectSeriesStarts($samples);
+            }
+        } else {
+            $sacks        = $this->buildSacks($samples, $maxWeight, $defaultWeight, $settings);
+            $totalSacks   = count($sacks);
+            $seriesStarts = $this->detectSeriesStarts($samples);
+        }
 
         return compact(
             'workOrder',
@@ -75,7 +135,11 @@ class SackFormGeneratorService
             'totalSamples',
             'sacks',
             'totalSacks',
-            'seriesStarts'
+            'seriesStarts',
+            'layoutSource',
+            'importedByName',
+            'importedAt',
+            'hasStaleImport'
         );
     }
 
@@ -101,6 +165,7 @@ class SackFormGeneratorService
         }
 
         $previewSacks         = [];
+        $overweightSacks      = [];
         $totalWeight          = 0.0;
         $blankCount           = 0;
         $standardCount        = 0;
@@ -160,13 +225,24 @@ class SackFormGeneratorService
 
             $sackWeight   = round((float) $sack['weight'], 2);
             $totalWeight  = round($totalWeight + (float) $sack['weight'], 2);
-            $weightPct    = $maxWeight > 0 ? min(100.0, round(((float) $sack['weight'] / $maxWeight) * 100, 1)) : 0.0;
+            $rawWeightPct = $maxWeight > 0 ? round(((float) $sack['weight'] / $maxWeight) * 100, 1) : 0.0;
+            $weightPct    = min(100.0, $rawWeightPct);
+            $isOverweight = ((float) $sack['weight']) > ($maxWeight + 0.0001);
+
+            if ($isOverweight) {
+                $overweightSacks[] = [
+                    'number' => $sack['number'],
+                    'weight' => $sackWeight,
+                ];
+            }
 
             $previewSacks[] = [
                 'number'               => $sack['number'],
                 'weight'               => $sackWeight,
                 'max_weight'           => round($maxWeight, 2),
                 'weight_pct'           => $weightPct,
+                'raw_weight_pct'       => $rawWeightPct,
+                'is_overweight'        => $isOverweight,
                 'core_size'            => $sackCoreSize,
                 'total_meters'         => round($sackMeters, 2),
                 'max_meters'           => $this->coreSizeMaxMeters($sackCoreSize),
@@ -177,9 +253,10 @@ class SackFormGeneratorService
         }
 
         return $data + [
-            'previewSacks' => $previewSacks,
-            'maxWeight'    => round($maxWeight, 2),
-            'totalWeight'  => round($totalWeight, 2),
+            'previewSacks'    => $previewSacks,
+            'overweightSacks' => $overweightSacks,
+            'maxWeight'       => round($maxWeight, 2),
+            'totalWeight'     => round($totalWeight, 2),
             'summary'      => [
                 'originals'         => $originalCount,
                 'blanks'            => $blankCount,
