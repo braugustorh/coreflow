@@ -11,6 +11,14 @@ use Illuminate\Support\Carbon;
 
 class WorkOrder extends Model
 {
+    public const SUMMARY_STATUSES = [
+        'Liberado'                  => 'Liberado',
+        'Reportado'                 => 'Reportado',
+        'En revisión QaQc'          => 'En revisión QaQc',
+        'Barreno completo en Lab'   => 'Barreno completo en Lab',
+        'Barreno incompleto en Lab' => 'Barreno incompleto en Lab',
+    ];
+
     protected $guarded = [];
 
     protected $casts = [
@@ -18,6 +26,7 @@ class WorkOrder extends Model
         'received_samples_count' => 'integer',
         'dispatch_date'          => 'date',
         'reception_date'         => 'date',
+        'is_summary_archived'    => 'boolean',
     ];
 
     // ─── Relaciones ──────────────────────────────────────────────────────────
@@ -54,6 +63,50 @@ class WorkOrder extends Model
         return $query->whereHas('drillHoleSamples');
     }
 
+    /**
+     * Work Orders filtradas por su estado de archivo en Summary Samples.
+     */
+    public function scopeSummaryArchived(Builder $query, bool $archived = true): Builder
+    {
+        return $query->where('is_summary_archived', $archived);
+    }
+
+    /**
+     * Motivos por los cuales una Work Order no puede archivarse en Summary Samples.
+     *
+     * @return list<string>
+     */
+    public function getSummaryArchiveBlockReasons(): array
+    {
+        $reasons = [];
+
+        if ($this->status !== 'Liberado') {
+            $reasons[] = 'Status WO debe ser "Liberado"';
+        }
+
+        if (empty($this->getRawOriginal('reception_date'))) {
+            $reasons[] = 'Debe registrar Fecha de Recepción';
+        }
+
+        if (
+            $this->received_samples_count === null
+            || (int) $this->samples_quantity <= 0
+            || (int) $this->received_samples_count !== (int) $this->samples_quantity
+        ) {
+            $reasons[] = 'Muestras recibidas deben estar completas (igual a Total Muestras)';
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * Indica si la Work Order cumple las condiciones para archivarse en Summary Samples.
+     */
+    public function canBeArchivedInSummary(): bool
+    {
+        return empty($this->getSummaryArchiveBlockReasons());
+    }
+
     // ─── Accessors Calculados para Summary Samples ───────────────────────────
 
     /**
@@ -64,6 +117,12 @@ class WorkOrder extends Model
     {
         if ($value) {
             return Carbon::parse($value);
+        }
+
+        if (array_key_exists('first_sent_date', $this->attributes)) {
+            return $this->attributes['first_sent_date']
+                ? Carbon::parse($this->attributes['first_sent_date'])
+                : null;
         }
 
         $sampleSent = $this->drillHoleSamples()->whereNotNull('sent_date')->value('sent_date');
@@ -98,6 +157,10 @@ class WorkOrder extends Model
      */
     public function getOriginalSamplesCountAttribute(): int
     {
+        if (array_key_exists('original_samples_count', $this->attributes)) {
+            return (int) $this->attributes['original_samples_count'];
+        }
+
         return $this->drillHoleSamples()
             ->where(function ($q) {
                 $q->whereNull('sample_type')
@@ -112,6 +175,10 @@ class WorkOrder extends Model
      */
     public function getQcSamplesCountAttribute(): int
     {
+        if (array_key_exists('qc_samples_count', $this->attributes)) {
+            return (int) $this->attributes['qc_samples_count'];
+        }
+
         return $this->drillHoleSamples()
             ->where('sample_type', 'CONTROL')
             ->count();
@@ -122,6 +189,10 @@ class WorkOrder extends Model
      */
     public function getPulpSamplesCountAttribute(): int
     {
+        if (array_key_exists('pulp_samples_count', $this->attributes)) {
+            return (int) $this->attributes['pulp_samples_count'];
+        }
+
         return $this->drillHoleSamples()
             ->where('sample_type', 'CONTROL')
             ->where(function ($q) {
@@ -139,10 +210,9 @@ class WorkOrder extends Model
      */
     public function getBarrenosListAttribute(): string
     {
-        $names = $this->drillHoleSamples()
-            ->whereHas('barreno')
-            ->with('barreno')
-            ->get()
+        $names = ($this->relationLoaded('drillHoleSamples')
+            ? $this->drillHoleSamples
+            : $this->drillHoleSamples()->whereHas('barreno')->with('barreno')->get())
             ->pluck('barreno.nombre_barreno')
             ->unique()
             ->filter()
@@ -156,10 +226,9 @@ class WorkOrder extends Model
      */
     public function getProyectosListAttribute(): string
     {
-        $projects = $this->drillHoleSamples()
-            ->whereHas('proyecto')
-            ->with('proyecto')
-            ->get()
+        $projects = ($this->relationLoaded('drillHoleSamples')
+            ? $this->drillHoleSamples
+            : $this->drillHoleSamples()->whereHas('proyecto')->with('proyecto')->get())
             ->pluck('proyecto.nombre')
             ->unique()
             ->filter()
