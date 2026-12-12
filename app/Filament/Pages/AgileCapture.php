@@ -904,13 +904,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                 TextColumn::make('core_size')
                     ->label('Core Size')
                     ->badge()
-                    ->color(fn($state) => match ($state) {
-                        'PQ' => 'info',
-                        'HQ' => 'success',
-                        'NQ' => 'warning',
-                        'BQ' => 'danger',
-                        default => 'gray',
-                    })
+                    ->color(fn (?string $state): string => DrillHoleSample::coreSizeBadgeColor($state))
                     ->sortable()
                     ->toggleable()
                     ->visible(fn () => !$isCoreshack),
@@ -1129,12 +1123,7 @@ class AgileCapture extends Page implements HasForms, HasTable
 
                                     Select::make('core_size')
                                         ->label('Diámetro (Core Size)')
-                                        ->options([
-                                            'PQ' => 'PQ (85.0 mm)',
-                                            'HQ' => 'HQ (63.5 mm)',
-                                            'NQ' => 'NQ (47.6 mm)',
-                                            'BQ' => 'BQ (36.4 mm)',
-                                        ])
+                                        ->options(DrillHoleSample::CORE_SIZE_OPTIONS)
                                         ->visible(fn(Get $get, ?DrillHoleSample $record) => ($record?->sample_type !== 'Control') || str_contains(strtoupper(trim((string) $get('control_type'))), 'DUP'))
                                         ->placeholder('Seleccione diámetro...'),
                                 ]),
@@ -1493,14 +1482,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                 SelectFilter::make('core_size')
                     ->label('Core Size')
                     ->placeholder('Todos los tamaños')
-                    ->options([
-                        'PQ'          => 'PQ (85.0 mm)',
-                        'HQ'          => 'HQ (63.5 mm)',
-                        'HQ3'         => 'HQ3 (61.1 mm)',
-                        'NQ'          => 'NQ (47.6 mm)',
-                        'NQ2'         => 'NQ2 (50.5 mm)',
-                        'BQ'          => 'BQ (36.4 mm)',
-                        'N/A'         => 'N/A (No Aplica)',
+                    ->options(DrillHoleSample::CORE_SIZE_OPTIONS + [
                         'sin_asignar' => 'Sin Core Size (Pendientes)',
                     ])
                     ->query(function (Builder $query, array $data): Builder {
@@ -1558,15 +1540,7 @@ class AgileCapture extends Page implements HasForms, HasTable
 
                             Select::make('core_size')
                                 ->label('Tamaño de Núcleo (Core Size)')
-                                ->options([
-                                    'BQ'  => 'BQ  (36.5 mm)',
-                                    'NQ'  => 'NQ  (47.6 mm)',
-                                    'NQ2' => 'NQ2 (50.5 mm)',
-                                    'HQ'  => 'HQ  (63.5 mm)',
-                                    'HQ3' => 'HQ3 (61.1 mm)',
-                                    'PQ'  => 'PQ  (83.0 mm)',
-                                    'N/A' => 'N/A (No Aplica)',
-                                ])
+                                ->options(DrillHoleSample::CORE_SIZE_OPTIONS)
                                 ->required()
                                 ->native(false),
                         ];
@@ -1803,15 +1777,7 @@ class AgileCapture extends Page implements HasForms, HasTable
 
                             Select::make('core_size')
                                 ->label('Tamaño de Núcleo (Core Size)')
-                                ->options([
-                                    'BQ'  => 'BQ  (36.5 mm)',
-                                    'NQ'  => 'NQ  (47.6 mm)',
-                                    'NQ2' => 'NQ2 (50.5 mm)',
-                                    'HQ'  => 'HQ  (63.5 mm)',
-                                    'HQ3' => 'HQ3 (61.1 mm)',
-                                    'PQ'  => 'PQ  (83.0 mm)',
-                                    'N/A' => 'N/A (No Aplica)',
-                                ])
+                                ->options(DrillHoleSample::CORE_SIZE_OPTIONS)
                                 ->required()
                                 ->native(false),
                         ];

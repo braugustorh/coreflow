@@ -629,15 +629,7 @@ class ListDrillHoleSamples extends ListRecords
 
                     Forms\Components\Select::make('core_size')
                         ->label('Tamaño de Núcleo (Core Size)')
-                        ->options([
-                            'BQ'  => 'BQ  (36.5 mm)',
-                            'NQ'  => 'NQ  (47.6 mm)',
-                            'NQ2' => 'NQ2 (50.5 mm)',
-                            'HQ'  => 'HQ  (63.5 mm)',
-                            'HQ3' => 'HQ3 (61.1 mm)',
-                            'PQ'  => 'PQ  (83.0 mm)',
-                            'N/A' => 'N/A (No Aplica)',
-                        ])
+                        ->options(DrillHoleSample::CORE_SIZE_OPTIONS)
                         ->required()
                         ->native(false),
                 ])

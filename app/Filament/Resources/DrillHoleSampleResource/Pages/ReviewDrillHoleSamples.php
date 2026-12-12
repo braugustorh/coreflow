@@ -158,12 +158,7 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
 
                     Forms\Components\Select::make('core_size')
                         ->label('Tamaño de Núcleo (Core Size)')
-                        ->options([
-                            'PQ' => 'PQ',
-                            'HQ' => 'HQ',
-                            'NQ' => 'NQ',
-                            'BQ' => 'BQ',
-                        ])
+                        ->options(DrillHoleSample::CORE_SIZE_OPTIONS)
                         ->required()
                         ->native(false),
                 ])
@@ -575,7 +570,7 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                 Tables\Columns\TextColumn::make('core_size')
                     ->label('Core Size')
                     ->badge()
-                    ->color(fn(?string $state) => empty($state) ? 'danger' : 'info')
+                    ->color(fn (?string $state): string => empty($state) ? 'danger' : DrillHoleSample::coreSizeBadgeColor($state))
                     ->formatStateUsing(fn(?string $state) => empty($state) ? 'Sin asignar' : $state)
                     ->sortable(),
 
@@ -914,12 +909,7 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
 
                                 Forms\Components\Select::make('core_size')
                                     ->label('Tamaño de Núcleo (Core Size)')
-                                    ->options([
-                                        'PQ' => 'PQ',
-                                        'HQ' => 'HQ',
-                                        'NQ' => 'NQ',
-                                        'BQ' => 'BQ',
-                                    ])
+                                    ->options(DrillHoleSample::CORE_SIZE_OPTIONS)
                                     ->required()
                                     ->native(false),
                             ];

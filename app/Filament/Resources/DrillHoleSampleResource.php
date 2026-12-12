@@ -290,12 +290,7 @@ class DrillHoleSampleResource extends Resource
 
                     Forms\Components\Select::make('core_size')
                         ->label('Tamaño de Núcleo')
-                        ->options([
-                            'PQ' => 'PQ',
-                            'HQ' => 'HQ',
-                            'NQ' => 'NQ',
-                            'BQ' => 'BQ',
-                        ])
+                        ->options(DrillHoleSample::CORE_SIZE_OPTIONS)
                         ->visible(fn(Get $get) => strtoupper(trim((string) $get('sample_type'))) !== 'CONTROL' || str_contains(strtoupper(trim((string) $get('control_type'))), 'DUP'))
                         ->disabled(fn(?DrillHoleSample $record): bool => ($record?->isSent() ?? false) || ($record && !$record->isEligibleForCoreSize()))
                         ->nullable(),

@@ -191,13 +191,7 @@ class SamplingMonitorTable
                             : ($record->drillHoleSamples()->whereNotNull('core_size')->value('core_size') ?? '—')
                     )
                     ->badge()
-                    ->color(fn(string $state): string => match ($state) {
-                        'PQ' => 'info',
-                        'HQ' => 'success',
-                        'NQ' => 'warning',
-                        'BQ' => 'danger',
-                        default => 'gray',
-                    }),
+                    ->color(fn (string $state): string => DrillHoleSample::coreSizeBadgeColor($state)),
 
                 TextColumn::make('qc_photos_summary')
                     ->label('Fotos QC')

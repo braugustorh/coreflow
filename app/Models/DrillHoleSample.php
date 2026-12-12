@@ -20,6 +20,31 @@ class DrillHoleSample extends Model
     /** Tolerancia numérica usada en comparaciones de recuperación vs longitud. */
     public const LOW_RECOVERY_TOLERANCE = 0.001;
 
+    /** Catálogo estándar de tamaños de núcleo (Core Size). */
+    public const CORE_SIZE_OPTIONS = [
+        'BQ'  => 'BQ (36.5 mm)',
+        'NQ'  => 'NQ (47.6 mm)',
+        'NQ2' => 'NQ2 (50.5 mm)',
+        'HQ'  => 'HQ (63.5 mm)',
+        'HQ3' => 'HQ3 (61.1 mm)',
+        'PQ'  => 'PQ (83.0 mm)',
+        'N/A' => 'N/A (No Aplica)',
+    ];
+
+    /**
+     * Color semántico del badge según el tamaño de núcleo.
+     */
+    public static function coreSizeBadgeColor(?string $state): string
+    {
+        return match (strtoupper(trim((string) $state))) {
+            'PQ'        => 'info',
+            'HQ', 'HQ3' => 'success',
+            'NQ', 'NQ2' => 'warning',
+            'BQ'        => 'danger',
+            default     => 'gray',
+        };
+    }
+
     protected $guarded = [];
 
     protected $casts = [
