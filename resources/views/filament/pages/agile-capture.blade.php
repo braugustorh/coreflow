@@ -1206,6 +1206,342 @@
             background-color: #1f1f23;
             box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
         }
+
+        /* --- Alerta y resaltado de huecos de peso en tabla --- */
+        .cf-agile-sticky-table tr.cf-weight-gap-row {
+            background-color: rgba(254, 243, 199, 0.45) !important;
+        }
+
+        .cf-agile-sticky-table tr.cf-weight-gap-row-std {
+            background-color: rgba(254, 226, 226, 0.55) !important;
+        }
+
+        .dark .cf-agile-sticky-table tr.cf-weight-gap-row {
+            background-color: rgba(120, 53, 15, 0.18) !important;
+        }
+
+        .dark .cf-agile-sticky-table tr.cf-weight-gap-row-std {
+            background-color: rgba(127, 29, 29, 0.22) !important;
+        }
+
+        .cf-agile-sticky-table .fi-input-wrp.cf-weight-gap {
+            border-color: #f59e0b !important;
+            background-color: rgba(245, 158, 11, 0.10) !important;
+            box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35) !important;
+        }
+
+        .cf-agile-sticky-table .fi-input-wrp.cf-weight-gap-std {
+            border-color: #ef4444 !important;
+            background-color: rgba(239, 68, 68, 0.12) !important;
+            box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.45) !important;
+        }
+
+        .dark .cf-agile-sticky-table .fi-input-wrp.cf-weight-gap {
+            border-color: #fbbf24 !important;
+            background-color: rgba(245, 158, 11, 0.16) !important;
+            box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.35) !important;
+        }
+
+        .dark .cf-agile-sticky-table .fi-input-wrp.cf-weight-gap-std {
+            border-color: #f87171 !important;
+            background-color: rgba(239, 68, 68, 0.20) !important;
+            box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.45) !important;
+        }
+
+        @keyframes cf-weight-pulse {
+            0% {
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65);
+            }
+            60% {
+                box-shadow: 0 0 0 8px rgba(239, 68, 68, 0);
+            }
+            100% {
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+            }
+        }
+
+        .cf-weight-focus-pulse {
+            animation: cf-weight-pulse 1.2s ease-out 1;
+            outline: 2px solid #ef4444 !important;
+            outline-offset: 2px;
+            border-radius: 0.5rem;
+        }
+
+        /* --- Modal de bloqueo suave de peso --- */
+        .cf-weight-modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(15, 23, 42, 0.58);
+            backdrop-filter: blur(2px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+
+        .cf-weight-modal-backdrop[hidden] {
+            display: none !important;
+        }
+
+        .cf-weight-modal-card {
+            width: 100%;
+            max-width: 28rem;
+            background: #ffffff;
+            color: #0f172a;
+            border: 1px solid #e2e8f0;
+            border-radius: 0.875rem;
+            box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.35);
+            overflow: hidden;
+        }
+
+        .dark .cf-weight-modal-card {
+            background: #1e293b;
+            color: #f8fafc;
+            border-color: #334155;
+        }
+
+        .cf-weight-modal-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 1rem 1.25rem;
+            background: #fffbeb;
+            border-bottom: 1px solid #fde68a;
+        }
+
+        .dark .cf-weight-modal-header {
+            background: rgba(120, 53, 15, 0.32);
+            border-bottom-color: rgba(217, 119, 6, 0.35);
+        }
+
+        .cf-weight-modal-header-main {
+            display: flex;
+            align-items: flex-start;
+            gap: 0.75rem;
+        }
+
+        .cf-weight-modal-icon {
+            width: 2.25rem;
+            height: 2.25rem;
+            border-radius: 0.625rem;
+            background: #fef3c7;
+            color: #d97706;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .dark .cf-weight-modal-icon {
+            background: rgba(245, 158, 11, 0.2);
+            color: #fbbf24;
+        }
+
+        .cf-weight-modal-title {
+            font-size: 0.95rem;
+            font-weight: 700;
+            line-height: 1.3;
+        }
+
+        .cf-weight-modal-subtitle {
+            font-size: 0.78rem;
+            color: #64748b;
+            margin-top: 0.2rem;
+            line-height: 1.35;
+        }
+
+        .dark .cf-weight-modal-subtitle {
+            color: #94a3b8;
+        }
+
+        .cf-weight-modal-close {
+            background: transparent;
+            border: none;
+            color: #64748b;
+            cursor: pointer;
+            padding: 0.25rem;
+            border-radius: 0.375rem;
+            line-height: 1;
+        }
+
+        .cf-weight-modal-close:hover {
+            background: rgba(15, 23, 42, 0.08);
+            color: #0f172a;
+        }
+
+        .dark .cf-weight-modal-close {
+            color: #94a3b8;
+        }
+
+        .dark .cf-weight-modal-close:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: #f8fafc;
+        }
+
+        .cf-weight-modal-body {
+            padding: 1rem 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.625rem;
+        }
+
+        .cf-weight-modal-list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+
+        .cf-weight-modal-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            padding: 0.45rem 0.65rem;
+            border-radius: 0.5rem;
+            border: 1px solid #e2e8f0;
+            background: #f8fafc;
+            font-size: 0.82rem;
+            font-weight: 600;
+        }
+
+        .cf-weight-modal-item.is-std {
+            border-color: #fca5a5;
+            background: #fef2f2;
+        }
+
+        .dark .cf-weight-modal-item {
+            border-color: #334155;
+            background: rgba(15, 23, 42, 0.55);
+        }
+
+        .dark .cf-weight-modal-item.is-std {
+            border-color: rgba(239, 68, 68, 0.5);
+            background: rgba(127, 29, 29, 0.28);
+        }
+
+        .cf-weight-badge-std {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.125rem 0.5rem;
+            border-radius: 9999px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            background: #dc2626;
+            color: #ffffff;
+        }
+
+        .cf-weight-badge-ctrl {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.125rem 0.5rem;
+            border-radius: 9999px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .dark .cf-weight-badge-ctrl {
+            background: rgba(245, 158, 11, 0.2);
+            color: #fde68a;
+        }
+
+        .cf-weight-badge-orig {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.125rem 0.5rem;
+            border-radius: 9999px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            background: #e2e8f0;
+            color: #475569;
+        }
+
+        .dark .cf-weight-badge-orig {
+            background: #334155;
+            color: #cbd5e1;
+        }
+
+        .cf-weight-modal-more {
+            font-size: 0.75rem;
+            color: #64748b;
+            font-weight: 500;
+            margin: 0;
+        }
+
+        .dark .cf-weight-modal-more {
+            color: #94a3b8;
+        }
+
+        .cf-weight-modal-footer {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            gap: 0.5rem;
+            padding: 0.875rem 1.25rem;
+            border-top: 1px solid #e2e8f0;
+            background: #f8fafc;
+        }
+
+        .dark .cf-weight-modal-footer {
+            border-top-color: #334155;
+            background: rgba(15, 23, 42, 0.45);
+        }
+
+        .cf-weight-btn-primary {
+            padding: 0.5rem 0.9rem;
+            border-radius: 0.5rem;
+            border: none;
+            background: #d97706;
+            color: #ffffff;
+            font-size: 0.8rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+
+        .cf-weight-btn-primary:hover {
+            background: #b45309;
+        }
+
+        .cf-weight-btn-primary.has-std {
+            background: #dc2626;
+        }
+
+        .cf-weight-btn-primary.has-std:hover {
+            background: #b91c1c;
+        }
+
+        .cf-weight-btn-secondary {
+            padding: 0.5rem 0.9rem;
+            border-radius: 0.5rem;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #334155;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+
+        .cf-weight-btn-secondary:hover {
+            background: #f1f5f9;
+        }
+
+        .dark .cf-weight-btn-secondary {
+            border-color: #475569;
+            background: #1e293b;
+            color: #e2e8f0;
+        }
+
+        .dark .cf-weight-btn-secondary:hover {
+            background: #334155;
+        }
     </style>
 @endpush
 
@@ -1738,6 +2074,44 @@
             </div>
         @endif
 
+    </div>
+
+    {{-- Modal de bloqueo suave para pesos faltantes --}}
+    <div id="cf-missing-weight-modal"
+         wire:ignore
+         class="cf-weight-modal-backdrop"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="cf-mw-title"
+         hidden>
+        <div class="cf-weight-modal-card">
+            <div class="cf-weight-modal-header">
+                <div class="cf-weight-modal-header-main">
+                    <div class="cf-weight-modal-icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width: 1.25rem; height: 1.25rem;">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <div id="cf-mw-title" class="cf-weight-modal-title">Faltan pesos anteriores</div>
+                        <div id="cf-mw-subtitle" class="cf-weight-modal-subtitle"></div>
+                    </div>
+                </div>
+                <button type="button" id="cf-mw-close-btn" class="cf-weight-modal-close" aria-label="Cerrar aviso">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width: 1.1rem; height: 1.1rem;">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            <div class="cf-weight-modal-body">
+                <ul id="cf-mw-list" class="cf-weight-modal-list"></ul>
+                <p id="cf-mw-more" class="cf-weight-modal-more" hidden></p>
+            </div>
+            <div class="cf-weight-modal-footer">
+                <button type="button" id="cf-mw-continue-btn" class="cf-weight-btn-secondary"></button>
+                <button type="button" id="cf-mw-goto-btn" class="cf-weight-btn-primary"></button>
+            </div>
+        </div>
     </div>
 
     @push('scripts')
@@ -2515,6 +2889,332 @@
                 }
                 setTimeout(resetBtn, 4000);
             }, true);
+
+            // Controlador delegado de bloqueo suave y resaltado de huecos para WGHT
+            (function () {
+                if (window.__cfMissingWeightGuardInitialized) {
+                    return;
+                }
+                window.__cfMissingWeightGuardInitialized = true;
+
+                const dismissedMissingIds = new Set();
+                let bypassInput = null;
+                let pendingTargetInput = null;
+                let pendingMissingInputs = [];
+                let gapRafId = null;
+
+                const getModalElements = () => {
+                    const modal = document.getElementById('cf-missing-weight-modal');
+                    if (!modal) return null;
+                    return {
+                        modal,
+                        subtitle: document.getElementById('cf-mw-subtitle'),
+                        list: document.getElementById('cf-mw-list'),
+                        more: document.getElementById('cf-mw-more'),
+                        gotoBtn: document.getElementById('cf-mw-goto-btn'),
+                        continueBtn: document.getElementById('cf-mw-continue-btn'),
+                        closeBtn: document.getElementById('cf-mw-close-btn'),
+                    };
+                };
+
+                const getWeightInputs = () => {
+                    const container = document.querySelector('.cf-agile-sticky-table');
+                    if (!container) return [];
+                    return Array.from(container.querySelectorAll('input[data-weight-input="1"]'));
+                };
+
+                const clearRowGapClasses = (inp) => {
+                    const wrp = inp.closest('.fi-input-wrp');
+                    const row = inp.closest('tr');
+                    if (wrp) {
+                        wrp.classList.remove('cf-weight-gap', 'cf-weight-gap-std');
+                    }
+                    if (row) {
+                        row.classList.remove('cf-weight-gap-row', 'cf-weight-gap-row-std');
+                    }
+                };
+
+                const refreshWeightGaps = () => {
+                    gapRafId = null;
+                    const inputs = getWeightInputs();
+                    if (inputs.length === 0) return;
+
+                    const groups = new Map();
+                    for (const inp of inputs) {
+                        const isFilled = inp.value.trim() !== '';
+                        inp.dataset.wasFilled = isFilled ? '1' : '0';
+                        if (isFilled && inp.dataset.sampleId) {
+                            dismissedMissingIds.delete(String(inp.dataset.sampleId));
+                        }
+
+                        if (inp.disabled) {
+                            clearRowGapClasses(inp);
+                            continue;
+                        }
+                        const woKey = inp.dataset.woId || '__no_wo__';
+                        if (!groups.has(woKey)) {
+                            groups.set(woKey, []);
+                        }
+                        groups.get(woKey).push(inp);
+                    }
+
+                    groups.forEach((groupInputs) => {
+                        let lastFilledIdx = -1;
+                        for (let i = groupInputs.length - 1; i >= 0; i--) {
+                            if (groupInputs[i].value.trim() !== '') {
+                                lastFilledIdx = i;
+                                break;
+                            }
+                        }
+
+                        for (let i = 0; i < groupInputs.length; i++) {
+                            const inp = groupInputs[i];
+                            const wrp = inp.closest('.fi-input-wrp');
+                            const row = inp.closest('tr');
+                            const isGap = i < lastFilledIdx && inp.value.trim() === '';
+                            const isStd = inp.dataset.isStd === '1';
+
+                            if (wrp) {
+                                wrp.classList.toggle('cf-weight-gap', isGap && !isStd);
+                                wrp.classList.toggle('cf-weight-gap-std', isGap && isStd);
+                            }
+                            if (row) {
+                                row.classList.toggle('cf-weight-gap-row', isGap && !isStd);
+                                row.classList.toggle('cf-weight-gap-row-std', isGap && isStd);
+                            }
+                        }
+                    });
+                };
+
+                const scheduleRefreshWeightGaps = () => {
+                    if (gapRafId !== null) return;
+                    gapRafId = window.requestAnimationFrame(refreshWeightGaps);
+                };
+
+                const closeModal = () => {
+                    const els = getModalElements();
+                    if (els) {
+                        els.modal.hidden = true;
+                    }
+                    pendingTargetInput = null;
+                    pendingMissingInputs = [];
+                };
+
+                const openModal = (targetInput, missingInputs) => {
+                    const els = getModalElements();
+                    if (!els) return;
+
+                    pendingTargetInput = targetInput;
+                    pendingMissingInputs = missingInputs;
+
+                    const targetSample = targetInput.dataset.sampleNumber || 'esta muestra';
+                    const woCode = targetInput.dataset.woCode || '';
+                    const woText = woCode ? `en la Work Order ${woCode}` : 'en este barreno';
+                    els.subtitle.textContent = `Antes de capturar #${targetSample}, faltan pesos ${woText}:`;
+
+                    els.list.innerHTML = '';
+                    const maxItems = 5;
+                    const visibleItems = missingInputs.slice(0, maxItems);
+
+                    for (const inp of visibleItems) {
+                        const li = document.createElement('li');
+                        const isStd = inp.dataset.isStd === '1';
+                        const controlLabel = inp.dataset.controlLabel || '';
+
+                        li.className = 'cf-weight-modal-item' + (isStd ? ' is-std' : '');
+
+                        const numSpan = document.createElement('span');
+                        numSpan.textContent = '#' + (inp.dataset.sampleNumber || 'N/A');
+
+                        const badgeSpan = document.createElement('span');
+                        if (isStd) {
+                            badgeSpan.className = 'cf-weight-badge-std';
+                            badgeSpan.textContent = controlLabel || 'STD';
+                        } else if (controlLabel) {
+                            badgeSpan.className = 'cf-weight-badge-ctrl';
+                            badgeSpan.textContent = controlLabel;
+                        } else {
+                            badgeSpan.className = 'cf-weight-badge-orig';
+                            badgeSpan.textContent = 'Original';
+                        }
+
+                        li.appendChild(numSpan);
+                        li.appendChild(badgeSpan);
+                        els.list.appendChild(li);
+                    }
+
+                    if (missingInputs.length > maxItems) {
+                        const remaining = missingInputs.length - maxItems;
+                        els.more.textContent = `... y ${remaining} muestra(s) más sin peso pendiente(s) arriba.`;
+                        els.more.hidden = false;
+                    } else {
+                        els.more.hidden = true;
+                    }
+
+                    const firstMissing = missingInputs[0];
+                    const firstNum = firstMissing.dataset.sampleNumber || 'faltante';
+                    const firstIsStd = firstMissing.dataset.isStd === '1';
+
+                    els.gotoBtn.textContent = firstIsStd ? `Ir a #${firstNum} (STD)` : `Ir a #${firstNum}`;
+                    els.gotoBtn.classList.toggle('has-std', missingInputs.some((inp) => inp.dataset.isStd === '1'));
+                    els.continueBtn.textContent = `Continuar en #${targetSample} de todos modos`;
+
+                    els.modal.hidden = false;
+                    window.requestAnimationFrame(() => {
+                        els.gotoBtn.focus();
+                    });
+                };
+
+                document.addEventListener('focusin', (e) => {
+                    const target = e.target;
+                    if (!(target instanceof HTMLInputElement)) return;
+                    if (!target.matches('.cf-agile-sticky-table input[data-weight-input="1"]')) return;
+
+                    const els = getModalElements();
+                    if (els && !els.modal.hidden) return;
+
+                    if (target === bypassInput) {
+                        bypassInput = null;
+                        return;
+                    }
+
+                    if (target.disabled || target.value.trim() !== '') {
+                        return;
+                    }
+
+                    const inputs = getWeightInputs();
+                    const currentIndex = inputs.indexOf(target);
+                    if (currentIndex <= 0) return;
+
+                    const targetWoId = target.dataset.woId || '';
+                    const missing = [];
+
+                    for (let i = 0; i < currentIndex; i++) {
+                        const prev = inputs[i];
+                        if (prev.disabled) continue;
+                        if ((prev.dataset.woId || '') !== targetWoId) continue;
+                        if (prev.value.trim() !== '') continue;
+
+                        const sampleId = String(prev.dataset.sampleId || '');
+                        if (sampleId && dismissedMissingIds.has(sampleId)) continue;
+
+                        missing.push(prev);
+                    }
+
+                    if (missing.length > 0) {
+                        target.blur();
+                        openModal(target, missing);
+                    }
+                }, true);
+
+                document.addEventListener('input', (e) => {
+                    const target = e.target;
+                    if (!(target instanceof HTMLInputElement)) return;
+                    if (!target.matches('.cf-agile-sticky-table input[data-weight-input="1"]')) return;
+
+                    const isFilledNow = target.value.trim() !== '' ? '1' : '0';
+                    if (isFilledNow === '1' && target.dataset.sampleId) {
+                        dismissedMissingIds.delete(String(target.dataset.sampleId));
+                    }
+
+                    if (target.dataset.wasFilled === isFilledNow) {
+                        return;
+                    }
+
+                    target.dataset.wasFilled = isFilledNow;
+                    scheduleRefreshWeightGaps();
+                });
+
+                document.addEventListener('change', (e) => {
+                    const target = e.target;
+                    if (target instanceof HTMLInputElement && target.matches('.cf-agile-sticky-table input[data-weight-input="1"]')) {
+                        scheduleRefreshWeightGaps();
+                    }
+                });
+
+                document.addEventListener('click', (e) => {
+                    const els = getModalElements();
+                    if (!els || els.modal.hidden) return;
+
+                    const target = e.target;
+                    if (target === els.modal || target.closest('#cf-mw-close-btn')) {
+                        closeModal();
+                        return;
+                    }
+
+                    if (target.closest('#cf-mw-goto-btn')) {
+                        const first = pendingMissingInputs[0];
+                        closeModal();
+                        if (first && document.contains(first)) {
+                            bypassInput = first;
+                            first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            first.focus({ preventScroll: true });
+
+                            const pulseTarget = first.closest('.fi-input-wrp') || first;
+                            pulseTarget.classList.remove('cf-weight-focus-pulse');
+                            void pulseTarget.offsetWidth;
+                            pulseTarget.classList.add('cf-weight-focus-pulse');
+                            window.setTimeout(() => {
+                                pulseTarget.classList.remove('cf-weight-focus-pulse');
+                            }, 1400);
+                        }
+                        return;
+                    }
+
+                    if (target.closest('#cf-mw-continue-btn')) {
+                        for (const inp of pendingMissingInputs) {
+                            const sampleId = String(inp.dataset.sampleId || '');
+                            if (sampleId) {
+                                dismissedMissingIds.add(sampleId);
+                            }
+                        }
+                        const resumeTarget = pendingTargetInput;
+                        closeModal();
+                        if (resumeTarget && document.contains(resumeTarget)) {
+                            bypassInput = resumeTarget;
+                            resumeTarget.focus({ preventScroll: true });
+                        }
+                    }
+                });
+
+                document.addEventListener('keydown', (e) => {
+                    if (e.key !== 'Escape') return;
+                    const els = getModalElements();
+                    if (els && !els.modal.hidden) {
+                        e.preventDefault();
+                        closeModal();
+                    }
+                });
+
+                const resetOnBarrenoChange = () => {
+                    dismissedMissingIds.clear();
+                    closeModal();
+                    scheduleRefreshWeightGaps();
+                };
+
+                window.addEventListener('barreno-selected', resetOnBarrenoChange);
+                window.addEventListener('barreno-cleared', resetOnBarrenoChange);
+
+                const registerLivewireHooks = () => {
+                    if (!window.Livewire || window.__cfMissingWeightLivewireHooked) return;
+                    window.__cfMissingWeightLivewireHooked = true;
+
+                    Livewire.hook('morph.updated', () => {
+                        scheduleRefreshWeightGaps();
+                    });
+
+                    Livewire.hook('commit', ({ succeed }) => {
+                        succeed(() => {
+                            scheduleRefreshWeightGaps();
+                        });
+                    });
+                };
+
+                registerLivewireHooks();
+                document.addEventListener('livewire:init', registerLivewireHooks);
+                document.addEventListener('DOMContentLoaded', scheduleRefreshWeightGaps);
+                scheduleRefreshWeightGaps();
+            })();
         </script>
     @endpush
 </x-filament-panels::page>

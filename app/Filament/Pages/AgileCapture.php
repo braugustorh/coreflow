@@ -186,6 +186,7 @@ class AgileCapture extends Page implements HasForms, HasTable
         $this->cachedBarrenoMetrics = null;
         $this->flushCachedTableRecords();
         $this->resetPage();
+        $this->dispatch('barreno-cleared');
     }
 
     /**
@@ -942,6 +943,10 @@ class AgileCapture extends Page implements HasForms, HasTable
                     ->rules(['nullable', 'numeric', 'min:0', 'decimal:0,3'])
                     ->step(0.001)
                     ->disabled(fn (DrillHoleSample $record): bool => !$canEditSentWeight && $record->isSent())
+                    ->extraInputAttributes(fn (DrillHoleSample $record): array => static::buildWeightInputAttributes($record))
+                    ->afterStateUpdated(function (): void {
+                        $this->cachedBarrenoMetrics = null;
+                    })
                     ->sortable()
                     ->toggleable(fn () => !$isCoreshack),
                 TextColumn::make('sampled_at')
@@ -1526,8 +1531,56 @@ class AgileCapture extends Page implements HasForms, HasTable
 
                         return $query->where('core_size', $value);
                     }),
+
+                SelectFilter::make('weight_status')
+                    ->label('Estado de Peso')
+                    ->placeholder('Todos los pesos')
+                    ->options([
+                        'without_weight'     => 'Sin peso (Pendientes)',
+                        'without_weight_std' => 'Estándares (STD) sin peso',
+                        'with_weight'        => 'Con peso capturado',
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        return match ($data['value'] ?? null) {
+                            'without_weight' => $query->whereNull('weight'),
+                            'without_weight_std' => $query->whereNull('weight')->where(function (Builder $q) {
+                                $q->whereNotNull('standard_sample_id')
+                                    ->orWhere('control_type', 'Standard')
+                                    ->orWhere('control_type', 'Estándar')
+                                    ->orWhere('control_type', 'like', 'STD-%');
+                            }),
+                            'with_weight' => $query->whereNotNull('weight'),
+                            default => $query,
+                        };
+                    }),
             ])
             ->headerActions([
+                TableAction::make('missingWeightIndicator')
+                    ->label(function (): string {
+                        $missing = $this->missingWeightCount;
+                        $missingStd = $this->missingStdWeightCount;
+
+                        if ($missing === 0) {
+                            return 'Pesos completos';
+                        }
+
+                        if ($missingStd > 0) {
+                            return "Sin peso: {$missing} ({$missingStd} STD)";
+                        }
+
+                        return "Sin peso: {$missing}";
+                    })
+                    ->icon(fn (): string => $this->missingWeightCount > 0 ? 'heroicon-o-exclamation-triangle' : 'heroicon-o-check-circle')
+                    ->color(fn (): string => $this->missingStdWeightCount > 0 ? 'danger' : ($this->missingWeightCount > 0 ? 'warning' : 'success'))
+                    ->tooltip(fn (): string => $this->missingWeightCount > 0
+                        ? 'Haz clic para filtrar o mostrar todas las muestras pendientes de peso'
+                        : 'Todas las muestras de este barreno tienen peso registrado')
+                    ->visible(fn (): bool => (bool) $this->selectedBarrenoId)
+                    ->action(function (): void {
+                        $current = $this->tableFilters['weight_status']['value'] ?? null;
+                        $this->tableFilters['weight_status']['value'] = $current === 'without_weight' ? null : 'without_weight';
+                        $this->resetPage();
+                    }),
                 TableAction::make('qcPhotosEvidence')
                     ->label(function () {
                         $pending = $this->pendingQcPhotosCount;
@@ -2098,21 +2151,32 @@ class AgileCapture extends Page implements HasForms, HasTable
                 'blancos' => 0,
                 'duplicados' => 0,
                 'pending_qc' => 0,
+                'missing_weight' => 0,
+                'missing_std_weight' => 0,
             ];
         }
 
         $row = DrillHoleSample::where('barreno_id', $this->selectedBarrenoId)
-            ->selectRaw('
+            ->selectRaw("
                 COUNT(*) as total,
-                SUM(CASE WHEN control_type = "Standard" THEN 1 ELSE 0 END) as estandares,
-                SUM(CASE WHEN control_type LIKE "BLANK%" THEN 1 ELSE 0 END) as blancos,
-                SUM(CASE WHEN control_type = "Duplicate" THEN 1 ELSE 0 END) as duplicados,
-                SUM(CASE WHEN UPPER(TRIM(sample_type)) = "CONTROL"
+                SUM(CASE WHEN control_type = 'Standard' THEN 1 ELSE 0 END) as estandares,
+                SUM(CASE WHEN control_type LIKE 'BLANK%' THEN 1 ELSE 0 END) as blancos,
+                SUM(CASE WHEN control_type = 'Duplicate' THEN 1 ELSE 0 END) as duplicados,
+                SUM(CASE WHEN UPPER(TRIM(sample_type)) = 'CONTROL'
                          AND duplicate_sample_id IS NULL
-                         AND (control_type IS NULL OR UPPER(control_type) NOT LIKE "%DUP%")
+                         AND (control_type IS NULL OR UPPER(control_type) NOT LIKE '%DUP%')
                          AND (SELECT COUNT(*) FROM qc_sample_photos WHERE qc_sample_photos.drill_hole_sample_id = drill_hole_samples.id) < 2
-                    THEN 1 ELSE 0 END) as pending_qc
-            ')
+                    THEN 1 ELSE 0 END) as pending_qc,
+                SUM(CASE WHEN weight IS NULL THEN 1 ELSE 0 END) as missing_weight,
+                SUM(CASE WHEN weight IS NULL
+                         AND (
+                             standard_sample_id IS NOT NULL
+                             OR UPPER(TRIM(COALESCE(control_type, ''))) LIKE '%STAND%'
+                             OR UPPER(TRIM(COALESCE(control_type, ''))) LIKE 'STD-%'
+                             OR UPPER(TRIM(COALESCE(control_type, ''))) IN ('ESTANDAR', 'ESTÁNDAR')
+                         )
+                    THEN 1 ELSE 0 END) as missing_std_weight
+            ")
             ->first();
 
         return $this->cachedBarrenoMetrics = [
@@ -2121,6 +2185,8 @@ class AgileCapture extends Page implements HasForms, HasTable
             'blancos' => (int) ($row?->blancos ?? 0),
             'duplicados' => (int) ($row?->duplicados ?? 0),
             'pending_qc' => (int) ($row?->pending_qc ?? 0),
+            'missing_weight' => (int) ($row?->missing_weight ?? 0),
+            'missing_std_weight' => (int) ($row?->missing_std_weight ?? 0),
         ];
     }
 
@@ -2200,6 +2266,48 @@ class AgileCapture extends Page implements HasForms, HasTable
     public function getPendingQcPhotosCountProperty(): int
     {
         return $this->getBarrenoMetrics()['pending_qc'];
+    }
+
+    public function getMissingWeightCountProperty(): int
+    {
+        return $this->getBarrenoMetrics()['missing_weight'];
+    }
+
+    public function getMissingStdWeightCountProperty(): int
+    {
+        return $this->getBarrenoMetrics()['missing_std_weight'];
+    }
+
+    /**
+     * Genera los atributos data-* para el input inline de peso sin disparar lazy-loading.
+     *
+     * @return array<string, string>
+     */
+    protected static function buildWeightInputAttributes(DrillHoleSample $record): array
+    {
+        $isStd = $record->isStandard();
+
+        if ($isStd) {
+            $controlLabel = ($record->relationLoaded('standardSample') && $record->standardSample)
+                ? 'STD-' . $record->standardSample->standard_name
+                : 'STD';
+        } elseif ($record->isDuplicate()) {
+            $controlLabel = 'DUP';
+        } elseif ($record->isBlank()) {
+            $controlLabel = strtoupper(trim((string) $record->control_type)) ?: 'BLANK';
+        } else {
+            $controlLabel = '';
+        }
+
+        return [
+            'data-weight-input'  => '1',
+            'data-sample-id'     => (string) ($record->id ?? ''),
+            'data-sample-number' => (string) ($record->sample_number ?? ''),
+            'data-wo-id'         => (string) ($record->work_order_id ?? ''),
+            'data-wo-code'       => (string) ($record->relationLoaded('workOrder') ? ($record->workOrder?->work_order_code ?? '') : ''),
+            'data-is-std'        => $isStd ? '1' : '0',
+            'data-control-label' => $controlLabel,
+        ];
     }
 
     public bool $pendingTableRefreshAfterModalClose = false;
