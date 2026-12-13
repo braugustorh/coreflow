@@ -7,6 +7,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
 
 class UserForm
 {
@@ -79,7 +80,17 @@ class UserForm
 
                         // Asignación de Roles (Filament Shield)
                         Select::make('roles')
-                            ->relationship('roles', 'name')
+                            ->relationship(
+                                name: 'roles',
+                                titleAttribute: 'name',
+                                modifyQueryUsing: fn (Builder $query): Builder => $query->whereNotIn(
+                                    'name',
+                                    [
+                                        config('filament-shield.super_admin.name', 'super_admin'),
+                                        'Supervisor CoreS',
+                                    ],
+                                ),
+                            )
                             ->label('Nivel de Acceso (Roles)')
                             ->multiple()
                             ->preload()
