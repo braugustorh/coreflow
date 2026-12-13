@@ -27,7 +27,7 @@ class GapValidationRequiredNotification extends LaravelNotification
     {
         return FilamentNotification::make()
             ->title("⚠️ GAP por Validar: Barreno {$this->barrenoName}")
-            ->body("Se detectó un tramo sin información de {$this->fromDepth}m a {$this->toDepth}m ({$this->diff}m). Requiere que el Administrador o Supervisor Coreshack asigne la razón en la sección de Barrenos.")
+            ->body("Se detectó un tramo sin información de {$this->fromDepth}m a {$this->toDepth}m ({$this->diff}m). Requiere que un usuario autorizado (Geología, Supervisión o Administración) asigne la razón en la sección de Barrenos.")
             ->warning()
             ->actions([
                 Action::make('validar')

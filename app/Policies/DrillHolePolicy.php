@@ -46,4 +46,14 @@ class DrillHolePolicy
     {
         return $authUser->can('ForceDelete:DrillHole');
     }
+
+    public function validateGaps(AuthUser $authUser, DrillHole $drillHole): bool
+    {
+        return $authUser->can('ValidateGaps:DrillHole');
+    }
+
+    public function clearGapValidations(AuthUser $authUser, DrillHole $drillHole): bool
+    {
+        return $authUser->can('ClearGapValidations:DrillHole');
+    }
 }

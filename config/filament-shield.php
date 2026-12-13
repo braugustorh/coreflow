@@ -182,6 +182,10 @@ return [
                 'update',
                 'delete',
             ],
+            \App\Filament\Resources\DrillHoles\DrillHoleResource::class => [
+                'validateGaps',
+                'clearGapValidations',
+            ],
         ],
         'exclude' => [
             //

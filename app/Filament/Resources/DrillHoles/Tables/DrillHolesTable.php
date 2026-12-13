@@ -7,6 +7,7 @@ use App\Models\DrillHoleGapValidation;
 use App\Models\User;
 use App\Notifications\GapValidatedNotification;
 use App\Services\GapCalculatorService;
+use App\Services\SampleValidationService;
 use Filament\Actions\Action;
 use Illuminate\Support\Facades\Notification as FacadesNotification;
 use Filament\Actions\BulkAction;
@@ -429,11 +430,8 @@ class DrillHolesTable
                     ->label('Validar Gaps')
                     ->icon('heroicon-o-shield-check')
                     ->color('warning')
-                    ->visible(function (): bool {
-                        $user = auth()->user();
-                        if (!$user) return false;
-                        return $user->hasRole(['super_admin', 'Admin CoreFlow', 'Supervisor Coreshack']);
-                    })
+                    ->visible(fn (DrillHole $record): bool => auth()->user()?->can('validateGaps', $record) ?? false)
+                    ->authorize(fn (DrillHole $record): bool => auth()->user()?->can('validateGaps', $record) ?? false)
                     ->modalHeading(fn (DrillHole $record) => "Validación de Gaps - Barreno: {$record->nombre_barreno}")
                     ->modalDescription('Revise los tramos sin información y seleccione cuáles desea validar asignando la razón justificada.')
                     ->modalSubmitActionLabel('Validar Gaps Seleccionados')
@@ -556,15 +554,18 @@ class DrillHolesTable
                             $count++;
                         }
 
+                        app(SampleValidationService::class)->validateDraftsForBarreno($record->id);
+
                         // Notificar a los geólogos vinculados a este barreno y su sede
                         $sampleUserIds = $record->drillHoleSamples()->whereNotNull('user_id')->pluck('user_id')->unique();
                         $geologistsToNotify = User::whereIn('id', $sampleUserIds)
                             ->orWhere(function ($q) use ($record) {
-                                $q->whereHas('roles', fn($rq) => $rq->where('name', 'Geologo'))
+                                $q->whereHas('roles', fn($rq) => $rq->whereIn('name', ['Geólogo', 'Geologo']))
                                   ->where('sede_id', $record->sede_id);
                             })
                             ->get()
-                            ->unique('id');
+                            ->unique('id')
+                            ->reject(fn (User $u) => $u->id === auth()->id());
 
                         if ($geologistsToNotify->isNotEmpty()) {
                             FacadesNotification::send(
@@ -591,10 +592,14 @@ class DrillHolesTable
                     ->requiresConfirmation()
                     ->modalHeading('¿Reiniciar validaciones de gaps?')
                     ->modalDescription('Esto eliminará las justificaciones de gaps previamente registradas para que puedan ser editadas o evaluadas de nuevo.')
-                    ->visible(fn (DrillHole $record): bool => $record->gapValidations()->exists())
+                    ->visible(fn (DrillHole $record): bool => $record->gapValidations()->exists() && (auth()->user()?->can('clearGapValidations', $record) ?? false))
+                    ->authorize(fn (DrillHole $record): bool => auth()->user()?->can('clearGapValidations', $record) ?? false)
                     ->action(function (DrillHole $record): void {
-                        $count = $record->gapValidations()->count();
-                        $record->gapValidations()->delete();
+                        $validations = $record->gapValidations()->get();
+                        $count = $validations->count();
+                        $validations->each->delete();
+
+                        app(SampleValidationService::class)->validateDraftsForBarreno($record->id);
 
                         Notification::make()
                             ->title("Se eliminaron {$count} validaciones de gaps")
