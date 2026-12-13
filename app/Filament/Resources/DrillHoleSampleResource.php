@@ -57,7 +57,18 @@ class DrillHoleSampleResource extends Resource
                         ->maxLength(50)
                         ->disabled(fn(?DrillHoleSample $record): bool => $record?->isSent() ?? false)
                         ->live(onBlur: true)
+                        ->extraInputAttributes([
+                            'autocomplete' => 'off',
+                            'spellcheck'   => 'false',
+                            'x-on:keydown' => "if (\$event.key === ' ' || \$event.code === 'Space') { \$event.preventDefault(); }",
+                            'x-on:input'   => "const v = \$el.value; const c = v.replace(/\\s+/g, ''); if (v !== c) { const p = typeof \$el.selectionStart === 'number' ? v.slice(0, \$el.selectionStart).replace(/\\s+/g, '').length : null; \$el.value = c; if (p !== null && typeof \$el.setSelectionRange === 'function') { \$el.setSelectionRange(p, p); } \$el.dispatchEvent(new Event('input', { bubbles: true })); }",
+                        ])
                         ->rules([
+                            fn () => function (string $attribute, $value, \Closure $fail) {
+                                if ($value !== null && DrillHoleSample::containsWhitespace((string) $value)) {
+                                    $fail(DrillHoleSample::SAMPLE_NUMBER_NO_SPACES_MESSAGE);
+                                }
+                            },
                             fn (Get $get, ?DrillHoleSample $record) => function (string $attribute, $value, \Closure $fail) use ($get, $record) {
                                 $proyectoId = $record?->proyecto_id 
                                     ?? $record?->barreno?->proyecto_id 

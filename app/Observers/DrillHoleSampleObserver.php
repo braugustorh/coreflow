@@ -9,6 +9,14 @@ class DrillHoleSampleObserver
 {
     public function saving(DrillHoleSample $drillHoleSample): void
     {
+        if (
+            $drillHoleSample->isDirty('sample_number') &&
+            $drillHoleSample->sample_number !== null &&
+            DrillHoleSample::containsWhitespace((string) $drillHoleSample->sample_number)
+        ) {
+            throw new \InvalidArgumentException(DrillHoleSample::SAMPLE_NUMBER_NO_SPACES_MESSAGE);
+        }
+
         if ($drillHoleSample->to_depth !== null && $drillHoleSample->from_depth !== null) {
             $drillHoleSample->length = $drillHoleSample->to_depth - $drillHoleSample->from_depth;
         }

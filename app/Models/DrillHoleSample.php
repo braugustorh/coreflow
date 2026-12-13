@@ -20,6 +20,36 @@ class DrillHoleSample extends Model
     /** Tolerancia numérica usada en comparaciones de recuperación vs longitud. */
     public const LOW_RECOVERY_TOLERANCE = 0.001;
 
+    /** Expresión regular para detectar cualquier espacio en blanco (incluyendo Unicode). */
+    public const SAMPLE_NUMBER_WHITESPACE_REGEX = '/\s/u';
+
+    /** Mensaje estándar cuando el número de muestra contiene espacios. */
+    public const SAMPLE_NUMBER_NO_SPACES_MESSAGE = 'El número de muestra no puede contener espacios.';
+
+    /**
+     * Determina si un valor contiene cualquier carácter de espacio en blanco.
+     */
+    public static function containsWhitespace(?string $value): bool
+    {
+        if ($value === null || $value === '') {
+            return false;
+        }
+
+        return preg_match(self::SAMPLE_NUMBER_WHITESPACE_REGEX, $value) === 1;
+    }
+
+    /**
+     * Elimina todos los espacios en blanco de un texto (solo para sanear sugerencias autogeneradas).
+     */
+    public static function stripWhitespace(?string $value): string
+    {
+        if ($value === null || $value === '') {
+            return '';
+        }
+
+        return (string) preg_replace('/\s+/u', '', $value);
+    }
+
     /** Catálogo estándar de tamaños de núcleo (Core Size). */
     public const CORE_SIZE_OPTIONS = [
         'BQ'  => 'BQ (36.5 mm)',

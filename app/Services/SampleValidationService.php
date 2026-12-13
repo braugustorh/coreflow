@@ -93,7 +93,7 @@ class SampleValidationService
 
                             if (!$isValidated) {
                                 $gapPrefix = $previousSampleId === null ? 'GAP inicial' : 'GAP';
-                                $gapWarnings[$sample->id] = "{$gapPrefix} de {$diff} m sin validar (de {$previousTo}m a {$from}m). El Administrador o Supervisor Coreshack debe validar la razón de no muestreo en Barrenos.";
+                                $gapWarnings[$sample->id] = "{$gapPrefix} de {$diff} m sin validar (de {$previousTo}m a {$from}m). Un usuario autorizado (Geología, Supervisión o Administración) debe validar la razón de no muestreo en Barrenos.";
                                 $unvalidatedGapsToNotify[] = [
                                     'barreno_id' => $barrenoId,
                                     'from'       => $previousTo,
@@ -107,15 +107,20 @@ class SampleValidationService
                     $previousSampleId = $sample->id;
                 }
 
-                // Notificar a super_admin, Administradores y Supervisores Coreshack sobre gaps sin validar
+                // Notificar a roles de gestión y al/los usuario(s) que cargaron las muestras sobre gaps sin validar
                 if (!empty($unvalidatedGapsToNotify)) {
-                    $notifiableUsers = \App\Models\User::where(function ($query) {
+                    $sampleUserIds = $samples->pluck('user_id')->filter()->unique()->values()->all();
+
+                    $notifiableUsers = \App\Models\User::where(function ($query) use ($sampleUserIds) {
                         $query->whereHas('roles', function ($q) {
-                            $q->whereIn('name', ['super_admin', 'super-admin', 'Administrador', 'Admin', 'Supervisor Coreshack', 'Supervisor']);
+                            $q->whereIn('name', ['super_admin', 'Admin CoreFlow', 'Supervisor Coreshack']);
                         })
-                        ->orWhere('id', 1)
-                        ->orWhere('email', 'like', '%admin%');
-                    })->get();
+                        ->orWhere('id', 1);
+
+                        if (!empty($sampleUserIds)) {
+                            $query->orWhereIn('id', $sampleUserIds);
+                        }
+                    })->get()->unique('id');
 
                     if ($notifiableUsers->isEmpty()) {
                         $notifiableUsers = \App\Models\User::all();
@@ -281,10 +286,13 @@ class SampleValidationService
                         }
                     }
 
-                    // Regla g: sample_number no vacío y único dentro del lote
+                    // Regla g: sample_number no vacío, sin espacios y único dentro del lote
                     if (empty($sample->sample_number)) {
                         $errors[] = 'El número de muestra está vacío.';
                     } else {
+                        if (DrillHoleSample::containsWhitespace((string) $sample->sample_number)) {
+                            $errors[] = DrillHoleSample::SAMPLE_NUMBER_NO_SPACES_MESSAGE;
+                        }
                         if (
                             isset($sampleNumberCounts[$sample->sample_number]) &&
                             $sampleNumberCounts[$sample->sample_number] > 1

@@ -222,7 +222,7 @@ class AgileCapture extends Page implements HasForms, HasTable
             return '';
         }
 
-        $rawNumber = trim((string) $highestSample->sample_number);
+        $rawNumber = DrillHoleSample::stripWhitespace((string) $highestSample->sample_number);
         if ($rawNumber === '') {
             return '';
         }
@@ -418,11 +418,16 @@ class AgileCapture extends Page implements HasForms, HasTable
                 $errors[] = "Fila " . ($index + 1) . ": El Proyecto es requerido.";
                 continue;
             }
-            $data['sample_number'] = trim((string)($data['sample_number'] ?? ''));
-            if ($data['sample_number'] === '') {
+            $rawSampleNumber = (string) ($data['sample_number'] ?? '');
+            if (trim($rawSampleNumber) === '') {
                 $errors[] = "Fila " . ($index + 1) . ": El Número de Muestra es requerido.";
                 continue;
             }
+            if (DrillHoleSample::containsWhitespace($rawSampleNumber)) {
+                $errors[] = "Fila " . ($index + 1) . ": El Número de Muestra (\"{$rawSampleNumber}\") no puede contener espacios.";
+                continue;
+            }
+            $data['sample_number'] = $rawSampleNumber;
             if (empty($data['sampled_at']) || trim((string)$data['sampled_at']) === '') {
                 $errors[] = "Fila " . ($index + 1) . ": La Fecha es requerida.";
                 continue;

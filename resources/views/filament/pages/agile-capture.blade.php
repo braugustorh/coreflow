@@ -1544,7 +1544,12 @@
                                         <!-- No. Muestra -->
                                         <td>
                                             <input type="text" x-model="sample.sample_number" class="ac-grid-input"
-                                                style="width: 110px;">
+                                                style="width: 110px;"
+                                                autocomplete="off"
+                                                spellcheck="false"
+                                                pattern="\S+"
+                                                x-on:keydown="if ($event.key === ' ' || $event.code === 'Space') { $event.preventDefault(); }"
+                                                x-on:input="sanitizeSampleNumber(sample, $event)">
                                         </td>
                                         <!-- Tipo Muestra -->
                                         <td>
@@ -2240,24 +2245,54 @@
                         }
                     },
 
+                    sanitizeSampleNumber(sample, event) {
+                        const el = event?.target;
+                        const raw = el ? String(el.value ?? '') : String(sample.sample_number ?? '');
+                        const cleaned = raw.replace(/\s+/g, '');
+
+                        if (cleaned !== raw) {
+                            let nextPos = null;
+                            if (el && typeof el.selectionStart === 'number') {
+                                const beforeCursor = raw.slice(0, el.selectionStart);
+                                nextPos = beforeCursor.replace(/\s+/g, '').length;
+                            }
+
+                            if (el) {
+                                el.value = cleaned;
+                                if (nextPos !== null && typeof el.setSelectionRange === 'function') {
+                                    el.setSelectionRange(nextPos, nextPos);
+                                }
+                            }
+                            sample.sample_number = cleaned;
+                        } else if (sample.sample_number !== cleaned) {
+                            sample.sample_number = cleaned;
+                        }
+                    },
+
                     incrementSampleNumber(num) {
                         if (!num) return '';
-                        let textPart = num.replace(/[0-9]+$/, '');
-                        let numPart = num.match(/[0-9]+$/);
+                        const cleaned = String(num).replace(/\s+/g, '');
+                        if (!cleaned) return '';
+                        let textPart = cleaned.replace(/[0-9]+$/, '');
+                        let numPart = cleaned.match(/[0-9]+$/);
                         if (numPart) {
                             let nextN = parseInt(numPart[0], 10) + 1;
                             return textPart + String(nextN).padStart(numPart[0].length, '0');
                         }
-                        return num + '1';
+                        return cleaned + '1';
                     },
 
                     getRowError(index) {
                         let sample = this.samples[index];
 
                         // 1. Validar campos obligatorios generales
-                        let rawNum = String(sample.sample_number || '').trim();
+                        let rawOriginal = String(sample.sample_number ?? '');
+                        let rawNum = rawOriginal.trim();
                         if (!rawNum) {
                             return 'Falta No. Muestra';
+                        }
+                        if (/\s/.test(rawOriginal)) {
+                            return 'No permite espacios';
                         }
 
                         // Validar duplicados en el lote o base de datos (normalizado sin espacios y mayúsculas)

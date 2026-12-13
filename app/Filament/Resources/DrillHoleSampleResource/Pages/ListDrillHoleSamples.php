@@ -164,6 +164,24 @@ class ListDrillHoleSamples extends ListRecords
                         return;
                     }
 
+                    // ─── VALIDACIÓN 4.0: Sin espacios en números de muestra ───────────
+                    $samplesWithSpaces = [];
+                    foreach ($rows as $r) {
+                        $sNum = trim((string) ($r['sample_number'] ?? ''));
+                        if ($sNum !== '' && DrillHoleSample::containsWhitespace($sNum)) {
+                            $samplesWithSpaces[] = $sNum;
+                        }
+                    }
+
+                    $samplesWithSpaces = array_values(array_unique($samplesWithSpaces));
+                    if (count($samplesWithSpaces) > 0) {
+                        Notification::make()
+                            ->title('Error: Números de muestra con espacios')
+                            ->body('Los números de muestra no pueden contener espacios. Corrige los siguientes folios en el CSV antes de importar: ' . implode(', ', array_slice($samplesWithSpaces, 0, 10)) . (count($samplesWithSpaces) > 10 ? '...' : '') . '.')
+                            ->danger()->persistent()->send();
+                        return;
+                    }
+
                     // ─── VALIDACIÓN 4.1: Sin números de muestra duplicados dentro del CSV ─
                     $rawCsvSampleNumbers = [];
                     foreach ($rows as $r) {
@@ -510,7 +528,7 @@ class ListDrillHoleSamples extends ListRecords
                     if ($errorsCount > 0) {
                         Notification::make()
                             ->title("{$errorsCount} registros con observaciones detectadas")
-                            ->body('Revisa los registros marcados en rojo. Si incluyen GAPs sin validar, el Administrador y Supervisor Coreshack han sido notificados automáticamente.')
+                            ->body('Revisa los registros marcados en rojo. Si incluyen GAPs sin validar, el personal autorizado (Geología, Supervisión o Administración) puede validarlos en Barrenos y se notificó automáticamente.')
                             ->warning()
                             ->persistent()
                             ->send();
@@ -581,7 +599,7 @@ class ListDrillHoleSamples extends ListRecords
                         if ($hasGapError) {
                             Notification::make()
                                 ->title('Solicitud de Validación Enviada')
-                                ->body('Se ha enviado una notificación al super_admin, Administrador y Supervisor Coreshack para validar el tramo sin información en Barrenos.')
+                                ->body('Se ha enviado una notificación al personal autorizado (Geología, Supervisión o Administración) para validar el tramo sin información en Barrenos.')
                                 ->info()
                                 ->send();
                         }
