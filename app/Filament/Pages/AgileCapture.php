@@ -744,54 +744,76 @@ class AgileCapture extends Page implements HasForms, HasTable
      */
     public function exportSamplesToExcel(Collection $records): \Symfony\Component\HttpFoundation\StreamedResponse
     {
-        $barrenoName = $this->barreno?->nombre_barreno ?? 'barreno';
-        $fileName = 'captura-agil-' . Str::slug($barrenoName) . '-' . now()->format('Ymd-His') . '.xlsx';
+        $barrenoName = $this->barreno?->nombre_barreno
+            ?: ($records->first()?->barreno?->nombre_barreno ?: 'BARRENO');
+        $cleanBarrenoName = preg_replace('/[\/\\\\:*?"<>|\x00-\x1F]+/', '_', trim((string) $barrenoName));
+        if ($cleanBarrenoName === '' || $cleanBarrenoName === null) {
+            $cleanBarrenoName = 'BARRENO';
+        }
+        $fileName = mb_strtoupper($cleanBarrenoName, 'UTF-8') . '.xlsx';
 
         $query = DrillHoleSample::query()
             ->whereIn('id', $records->pluck('id'))
             ->orderBy('sample_number', 'asc')
-            ->with(['standardSample', 'duplicateSample', 'workOrder', 'barreno', 'user'])
-            ->withCount('qcPhotos');
+            ->with(['standardSample', 'duplicateSample', 'workOrder', 'barreno', 'user']);
 
         return response()->streamDownload(function () use ($query) {
             $writer = new \OpenSpout\Writer\XLSX\Writer();
             $writer->openToFile('php://output');
 
             $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([
-                'Barreno', 'Sample Number', 'From', 'To', 'Drilled Length', 'Sample Length',
-                'Sample Type', 'Control Type', 'Fotos QC', 'Core Size', 'Weight',
-                'Fecha Muestreo', 'WO', 'Code', 'Comentarios',
+                'Hole number',
+                'From',
+                'To',
+                'Length',
+                'Sample Length',
+                'Sample Number',
+                'Sample Type',
+                'Control Type',
+                'Weight',
+                'Comments',
+                'Core Size',
+                'Fecha de muestreo',
+                'WO',
+                'Code',
             ]));
 
             $query->chunk(500, function ($samples) use ($writer) {
                 foreach ($samples as $s) {
-                    $controlType = $s->control_type;
-                    if (in_array($controlType, ['Standard', 'Estándar'], true) && $s->standardSample) {
-                        $controlType = 'STD-' . $s->standardSample->standard_name;
-                    } elseif (str_contains(strtoupper((string)$controlType), 'DUP') && $s->duplicateSample) {
-                        $controlType = 'DUP (' . $s->duplicateSample->sample_number . ')';
-                    }
+                    $isControl = strtoupper(trim((string) $s->sample_type)) === 'CONTROL';
+                    $sampleType = $isControl ? 'Control' : 'Original';
 
-                    $photos = $s->requiresQcPhotos()
-                        ? ($s->qc_photos_count . '/' . DrillHoleSample::QC_PHOTOS_REQUIRED)
-                        : '—';
+                    if (!$isControl) {
+                        $controlType = null;
+                    } elseif ($s->standardSample !== null || $s->isStandard()) {
+                        $rawStandard = $s->standardSample?->standard_name ?? $s->control_type ?? '';
+                        $controlType = preg_replace('/^STD-/i', '', trim((string) $rawStandard));
+                    } elseif ($s->duplicateSample !== null || $s->isDuplicate()) {
+                        $controlType = $s->duplicateSample
+                            ? ('DUP-' . $s->duplicateSample->sample_number)
+                            : ($s->control_type ?: 'DUP');
+                    } elseif ($s->isBlank()) {
+                        $upperBlank = strtoupper(trim((string) $s->control_type));
+                        $controlType = str_starts_with($upperBlank, 'BLANK-') ? $upperBlank : 'BLANK-ML';
+                    } else {
+                        $controlType = $s->control_type;
+                    }
 
                     $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues([
                         $s->barreno?->nombre_barreno,
-                        $s->sample_number,
                         $s->from_depth !== null ? (float) $s->from_depth : null,
                         $s->to_depth !== null ? (float) $s->to_depth : null,
                         $s->length !== null ? (float) $s->length : null,
                         $s->sample_length !== null ? (float) $s->sample_length : null,
-                        $s->sample_type,
+                        $s->sample_number,
+                        $sampleType,
                         $controlType,
-                        $photos,
-                        $s->core_size,
                         $s->weight !== null ? (float) $s->weight : null,
+                        $s->comentarios,
+                        $s->core_size,
                         $s->sampled_at?->format('d/m/Y H:i'),
                         $s->workOrder?->work_order_code,
                         $s->user?->code ?? '—',
-                        $s->comentarios,
                     ]));
                 }
             });
