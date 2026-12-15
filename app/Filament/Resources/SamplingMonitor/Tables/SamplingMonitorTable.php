@@ -909,28 +909,59 @@ class SamplingMonitorTable
                 }
             }
 
-            // Verificar traslapes de profundidad
-            $sortedSamples = $barrenoSamples
-                ->filter(fn($s) => $s->from_depth !== null && $s->to_depth !== null)
-                ->sortBy('from_depth')
-                ->values();
+            // Verificar traslapes de profundidad en todo el barreno (incluyendo cruces contra otras WOs)
+            $woSampleIds = $barrenoSamples->pluck('id')->flip()->all();
 
-            $prevTo = null;
-            foreach ($sortedSamples as $s) {
+            $allBarrenoOriginals = DrillHoleSample::query()
+                ->where('barreno_id', $barreno->id)
+                ->where(function ($q) {
+                    $q->whereNull('sample_type')
+                      ->orWhere('sample_type', 'O')
+                      ->orWhereNotIn('sample_type', ['CONTROL', 'Control', 'control']);
+                })
+                ->where(function ($q) {
+                    $q->whereNull('control_type')
+                      ->orWhere('control_type', '');
+                })
+                ->whereNotNull('from_depth')
+                ->whereNotNull('to_depth')
+                ->with('workOrder:id,work_order_code')
+                ->orderBy('from_depth', 'asc')
+                ->orderBy('id', 'asc')
+                ->get(['id', 'sample_number', 'from_depth', 'to_depth', 'work_order_id']);
+
+            $maxToSample = null;
+            foreach ($allBarrenoOriginals as $s) {
                 $from = (float) $s->from_depth;
                 $to   = (float) $s->to_depth;
 
                 if ($from >= $to) {
-                    $missing[] = "Muestra {$s->sample_number}: Profundidad inválida (FROM {$from}m >= TO {$to}m)";
-                    break;
+                    if (isset($woSampleIds[$s->id])) {
+                        $missing[] = "Muestra {$s->sample_number}: Profundidad inválida (FROM {$from}m >= TO {$to}m)";
+                        break;
+                    }
+                    continue;
                 }
 
-                if ($prevTo !== null && $from < ($prevTo - 0.001)) {
-                    $missing[] = "Traslape en barreno {$barreno->nombre_barreno}: Muestra {$s->sample_number} (FROM {$from}m < TO anterior {$prevTo}m)";
-                    break;
+                if ($maxToSample !== null && $from < ((float) $maxToSample->to_depth - 0.001)) {
+                    $sInWo = isset($woSampleIds[$s->id]);
+                    $prevInWo = isset($woSampleIds[$maxToSample->id]);
+
+                    if ($sInWo || $prevInWo) {
+                        $woSample = $sInWo ? $s : $maxToSample;
+                        $otherSample = $sInWo ? $maxToSample : $s;
+                        $otherWoSuffix = (!isset($woSampleIds[$otherSample->id]) && $otherSample->workOrder?->work_order_code)
+                            ? " (WO {$otherSample->workOrder->work_order_code})"
+                            : '';
+
+                        $missing[] = "Traslape en barreno {$barreno->nombre_barreno}: Muestra {$woSample->sample_number} ({$woSample->from_depth}m - {$woSample->to_depth}m) traslapa con muestra {$otherSample->sample_number}{$otherWoSuffix} ({$otherSample->from_depth}m - {$otherSample->to_depth}m)";
+                        break;
+                    }
                 }
 
-                $prevTo = max($prevTo ?? 0, $to);
+                if ($maxToSample === null || $to > (float) $maxToSample->to_depth) {
+                    $maxToSample = $s;
+                }
             }
         }
 

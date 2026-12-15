@@ -186,6 +186,9 @@ return [
                 'validateGaps',
                 'clearGapValidations',
             ],
+            \App\Filament\Resources\DrillHoleSampleResource::class => [
+                'saveWithIntervalOverlap',
+            ],
         ],
         'exclude' => [
             //

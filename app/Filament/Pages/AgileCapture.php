@@ -11,11 +11,13 @@ use App\Models\Sede;
 use App\Models\StandardSample;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Observers\DrillHoleSampleObserver;
 use App\Services\SampleValidationService;
 use Filament\Actions\BulkAction;
 use Filament\Actions\Action as TableAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
@@ -86,6 +88,20 @@ class AgileCapture extends Page implements HasForms, HasTable
         }
 
         return $user->hasRole('Coreshack');
+    }
+
+    /**
+     * Determina si el usuario puede guardar muestras editadas aunque exista traslape de intervalos.
+     */
+    public static function canSaveWithIntervalOverlap(): bool
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return false;
+        }
+
+        return $user->hasRole('super_admin')
+            || $user->can('SaveWithIntervalOverlap:DrillHoleSample');
     }
 
     // Estado Paso 1
@@ -184,6 +200,7 @@ class AgileCapture extends Page implements HasForms, HasTable
         $this->barreno = null;
         $this->isLoadingBarreno = false;
         $this->cachedBarrenoMetrics = null;
+        $this->cachedIntervalIssues = null;
         $this->flushCachedTableRecords();
         $this->resetPage();
         $this->dispatch('barreno-cleared');
@@ -342,6 +359,7 @@ class AgileCapture extends Page implements HasForms, HasTable
 
         // Invalidar cache de métricas y de la tabla
         $this->cachedBarrenoMetrics = null;
+        $this->cachedIntervalIssues = null;
         $this->flushCachedTableRecords();
         $this->resetPage();
     }
@@ -666,6 +684,7 @@ class AgileCapture extends Page implements HasForms, HasTable
 
         if ($savedCount > 0) {
             $this->cachedBarrenoMetrics = null;
+            $this->cachedIntervalIssues = null;
             $this->flushCachedTableRecords();
             $this->resetPage();
 
@@ -1015,7 +1034,9 @@ class AgileCapture extends Page implements HasForms, HasTable
                                     $get('to_depth'),
                                     $get('sample_length'),
                                     $get('weight'),
-                                    $get('comentarios')
+                                    $get('comentarios'),
+                                    static::canSaveWithIntervalOverlap(),
+                                    (bool) $get('cascade_subsequent_samples')
                                 );
                                 return static::renderValidationLiveStatusHtml($eval);
                             }),
@@ -1053,14 +1074,13 @@ class AgileCapture extends Page implements HasForms, HasTable
                                                     $fail("La profundidad 'Desde' ({$from} m) debe ser menor que 'Hasta' ({$to} m).");
                                                     return;
                                                 }
-                                                if ($to !== null) {
-                                                    $overlap = DrillHoleSample::where('barreno_id', $record->barreno_id)
-                                                        ->where('id', '!=', $record->id)
-                                                        ->whereNotNull('from_depth')
-                                                        ->whereNotNull('to_depth')
-                                                        ->where('from_depth', '<', $to - 0.001)
-                                                        ->where('to_depth', '>', $from + 0.001)
-                                                        ->first();
+                                                if ($to !== null && !static::canSaveWithIntervalOverlap()) {
+                                                    $overlap = static::findOverlappingSamples(
+                                                        $record,
+                                                        $from,
+                                                        $to,
+                                                        (bool) $get('cascade_subsequent_samples')
+                                                    )->first();
                                                     if ($overlap) {
                                                         $fail("Traslape detectado con muestra #{$overlap->sample_number} ({$overlap->from_depth}m - {$overlap->to_depth}m).");
                                                     }
@@ -1097,14 +1117,13 @@ class AgileCapture extends Page implements HasForms, HasTable
                                                     $fail("La profundidad 'Hasta' ({$to} m) excede la profundidad máxima del barreno ({$barreno->max_depth} m).");
                                                     return;
                                                 }
-                                                if ($from !== null) {
-                                                    $overlap = DrillHoleSample::where('barreno_id', $record->barreno_id)
-                                                        ->where('id', '!=', $record->id)
-                                                        ->whereNotNull('from_depth')
-                                                        ->whereNotNull('to_depth')
-                                                        ->where('from_depth', '<', $to - 0.001)
-                                                        ->where('to_depth', '>', $from + 0.001)
-                                                        ->first();
+                                                if ($from !== null && !static::canSaveWithIntervalOverlap()) {
+                                                    $overlap = static::findOverlappingSamples(
+                                                        $record,
+                                                        $from,
+                                                        $to,
+                                                        (bool) $get('cascade_subsequent_samples')
+                                                    )->first();
                                                     if ($overlap) {
                                                         $fail("Traslape detectado con muestra #{$overlap->sample_number} ({$overlap->from_depth}m - {$overlap->to_depth}m).");
                                                     }
@@ -1159,6 +1178,48 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->visible(fn(Get $get, ?DrillHoleSample $record) => ($record?->sample_type !== 'Control') || str_contains(strtoupper(trim((string) $get('control_type'))), 'DUP'))
                                         ->placeholder('Seleccione diámetro...'),
                                 ]),
+
+                                Checkbox::make('cascade_subsequent_samples')
+                                    ->label('Recalcular muestras posteriores en cascada')
+                                    ->default(false)
+                                    ->afterStateHydrated(fn (Checkbox $component) => $component->state(false))
+                                    ->live()
+                                    ->visible(fn (?DrillHoleSample $record) => $record?->sample_type !== 'Control')
+                                    ->helperText(function (Get $get, ?DrillHoleSample $record): string {
+                                        if (!$record || $record->to_depth === null) {
+                                            return 'Desmarcado por defecto. Actívalo solo si modificas "Hasta (TO)" y deseas desplazar automáticamente las muestras posteriores no enviadas.';
+                                        }
+
+                                        $newTo = is_numeric($get('to_depth')) ? (float) $get('to_depth') : null;
+                                        $origTo = (float) $record->to_depth;
+
+                                        if ($newTo === null || abs($newTo - $origTo) < 0.0001) {
+                                            return 'Desmarcado por defecto. Actívalo solo si modificas "Hasta (TO)" y deseas desplazar automáticamente las muestras posteriores no enviadas.';
+                                        }
+
+                                        $diff = round($newTo - $origTo, 2);
+                                        $sign = $diff > 0 ? '+' : '';
+
+                                        $subsequent = DrillHoleSample::where('barreno_id', $record->barreno_id)
+                                            ->where('from_depth', '>=', $origTo)
+                                            ->where('id', '!=', $record->id)
+                                            ->with('workOrder')
+                                            ->get();
+
+                                        if ($subsequent->isEmpty()) {
+                                            return "No hay muestras posteriores a {$origTo}m para desplazar.";
+                                        }
+
+                                        $movableCount = $subsequent->filter(fn (DrillHoleSample $s) => !$s->isSent())->count();
+                                        $sentCount = $subsequent->count() - $movableCount;
+
+                                        $msg = "Si se activa, se desplazarán {$movableCount} muestra(s) posterior(es) en {$sign}{$diff} m.";
+                                        if ($sentCount > 0) {
+                                            $msg .= " ({$sentCount} muestra(s) ya enviada(s) al laboratorio no se moverán).";
+                                        }
+
+                                        return $msg;
+                                    }),
                             ]),
 
                         Section::make('Propiedades Físicas y QA/QC')
@@ -1376,7 +1437,16 @@ class AgileCapture extends Page implements HasForms, HasTable
                             $recup = isset($data['sample_length']) && is_numeric($data['sample_length']) ? (float)$data['sample_length'] : null;
                             $weight = isset($data['weight']) && is_numeric($data['weight']) ? (float)$data['weight'] : null;
 
-                            $eval = static::evaluateSampleInterval($record, $from, $to, $recup, $weight, $data['comentarios'] ?? $record->comentarios);
+                            $eval = static::evaluateSampleInterval(
+                                $record,
+                                $from,
+                                $to,
+                                $recup,
+                                $weight,
+                                $data['comentarios'] ?? $record->comentarios,
+                                static::canSaveWithIntervalOverlap(),
+                                (bool) ($data['cascade_subsequent_samples'] ?? false)
+                            );
 
                             if (!empty($eval['errors'])) {
                                 $msg = implode(' ', $eval['errors']);
@@ -1393,6 +1463,9 @@ class AgileCapture extends Page implements HasForms, HasTable
                         }
                     })
                     ->using(function (DrillHoleSample $record, array $data): DrillHoleSample {
+                        $shouldCascade = (bool) ($data['cascade_subsequent_samples'] ?? false);
+                        unset($data['cascade_subsequent_samples']);
+
                         if ($record->sample_type !== 'Control' && isset($data['from_depth'], $data['to_depth']) && is_numeric($data['from_depth']) && is_numeric($data['to_depth'])) {
                             $data['length'] = round((float)$data['to_depth'] - (float)$data['from_depth'], 2);
                         }
@@ -1411,12 +1484,19 @@ class AgileCapture extends Page implements HasForms, HasTable
                                 $data['core_size'] = null;
                             }
                         }
-                        $record->update($data);
+
+                        if ($shouldCascade && $record->sample_type !== 'Control') {
+                            $record->update($data);
+                        } else {
+                            DrillHoleSampleObserver::withoutDepthCascade(fn () => $record->update($data));
+                        }
+
                         return $record;
                     })
                     ->after(function (DrillHoleSample $record, Page $livewire) {
                         unset(static::$orderedSampleIdsCache[$record->barreno_id]);
                         $this->cachedBarrenoMetrics = null;
+                        $this->cachedIntervalIssues = null;
                         app(SampleValidationService::class)->validateDraftsForBarreno($record->barreno_id);
                         if (method_exists($livewire, 'flushCachedTableRecords')) {
                             $livewire->flushCachedTableRecords();
@@ -1439,7 +1519,11 @@ class AgileCapture extends Page implements HasForms, HasTable
                     ->requiresConfirmation()
                     ->modalHeading('Eliminar Muestra')
                     ->modalDescription('¿Estás seguro de que deseas eliminar esta muestra? Esta acción no se puede deshacer.')
-                    ->modalSubmitActionLabel('Sí, eliminar'),
+                    ->modalSubmitActionLabel('Sí, eliminar')
+                    ->after(function (): void {
+                        $this->cachedBarrenoMetrics = null;
+                        $this->cachedIntervalIssues = null;
+                    }),
             ])
             ->filters([
                 SelectFilter::make('tipo_muestra')
@@ -1553,8 +1637,87 @@ class AgileCapture extends Page implements HasForms, HasTable
                             default => $query,
                         };
                     }),
+
+                SelectFilter::make('interval_status')
+                    ->label('Continuidad (GAPs / Traslapes)')
+                    ->placeholder('Todas las muestras')
+                    ->options([
+                        'any_issue' => 'Con traslapes o GAPs sin validar',
+                        'overlaps'  => 'Solo con traslapes',
+                        'gaps'      => 'Solo con GAPs sin validar',
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $value = $data['value'] ?? null;
+                        if (!$value) {
+                            return $query;
+                        }
+
+                        $issues = $this->getBarrenoIntervalIssues();
+                        $ids = match ($value) {
+                            'overlaps'  => $issues['overlap_sample_ids'],
+                            'gaps'      => $issues['gap_sample_ids'],
+                            'any_issue' => $issues['all_issue_ids'],
+                            default     => [],
+                        };
+
+                        if (empty($ids)) {
+                            return $query->whereRaw('1 = 0');
+                        }
+
+                        return $query->whereIn('id', $ids);
+                    }),
             ])
             ->headerActions([
+                TableAction::make('intervalContinuityIndicator')
+                    ->label(function (): string {
+                        $issues = $this->getBarrenoIntervalIssues();
+                        $overlaps = $issues['overlaps_count'];
+                        $gaps = $issues['gaps_count'];
+
+                        if ($overlaps === 0 && $gaps === 0) {
+                            return 'Continuidad OK';
+                        }
+
+                        if ($overlaps > 0 && $gaps > 0) {
+                            return "Traslapes: {$overlaps} · GAPs: {$gaps}";
+                        }
+
+                        if ($overlaps > 0) {
+                            return "Traslapes: {$overlaps}";
+                        }
+
+                        return "GAPs sin validar: {$gaps}";
+                    })
+                    ->icon(function (): string {
+                        $issues = $this->getBarrenoIntervalIssues();
+                        return ($issues['overlaps_count'] > 0 || $issues['gaps_count'] > 0)
+                            ? 'heroicon-o-exclamation-triangle'
+                            : 'heroicon-o-check-circle';
+                    })
+                    ->color(function (): string {
+                        $issues = $this->getBarrenoIntervalIssues();
+                        if ($issues['overlaps_count'] > 0) {
+                            return 'danger';
+                        }
+                        if ($issues['gaps_count'] > 0) {
+                            return 'warning';
+                        }
+                        return 'success';
+                    })
+                    ->tooltip(function (): string {
+                        $issues = $this->getBarrenoIntervalIssues();
+                        if ($issues['overlaps_count'] === 0 && $issues['gaps_count'] === 0) {
+                            return 'No hay traslapes ni GAPs sin validar en este barreno';
+                        }
+
+                        return 'Haz clic para filtrar o mostrar las muestras involucradas en traslapes o GAPs sin validar';
+                    })
+                    ->visible(fn (): bool => (bool) $this->selectedBarrenoId && !$isCoreshack)
+                    ->action(function (): void {
+                        $current = $this->tableFilters['interval_status']['value'] ?? null;
+                        $this->tableFilters['interval_status']['value'] = $current === 'any_issue' ? null : 'any_issue';
+                        $this->resetPage();
+                    }),
                 TableAction::make('missingWeightIndicator')
                     ->label(function (): string {
                         $missing = $this->missingWeightCount;
@@ -2138,6 +2301,7 @@ class AgileCapture extends Page implements HasForms, HasTable
         });
 
         $this->cachedBarrenoMetrics = null;
+        $this->cachedIntervalIssues = null;
         $this->flushCachedTableRecords();
 
         $assignedCount = count($targetIds);
@@ -2174,6 +2338,129 @@ class AgileCapture extends Page implements HasForms, HasTable
     }
 
     protected ?array $cachedBarrenoMetrics = null;
+
+    protected ?array $cachedIntervalIssues = null;
+
+    /**
+     * Detecta en una sola pasada lineal los traslapes y GAPs sin validar del barreno actual.
+     *
+     * @return array{
+     *     overlaps_count: int,
+     *     gaps_count: int,
+     *     overlap_sample_ids: list<int>,
+     *     gap_sample_ids: list<int>,
+     *     all_issue_ids: list<int>,
+     *     has_trailing_gap: bool,
+     * }
+     */
+    protected function getBarrenoIntervalIssues(): array
+    {
+        if ($this->cachedIntervalIssues !== null) {
+            return $this->cachedIntervalIssues;
+        }
+
+        if (!$this->selectedBarrenoId) {
+            return $this->cachedIntervalIssues = [
+                'overlaps_count'     => 0,
+                'gaps_count'         => 0,
+                'overlap_sample_ids' => [],
+                'gap_sample_ids'     => [],
+                'all_issue_ids'      => [],
+                'has_trailing_gap'   => false,
+            ];
+        }
+
+        $barreno = $this->barreno ?? DrillHole::select(['id', 'start_depth', 'max_depth'])->find($this->selectedBarrenoId);
+        $startDepth = (float) ($barreno?->start_depth ?? 0.0);
+        $maxDepth = $barreno?->max_depth !== null ? (float) $barreno->max_depth : null;
+
+        $samples = DrillHoleSample::query()
+            ->where('barreno_id', $this->selectedBarrenoId)
+            ->where(function ($q) {
+                $q->whereNull('sample_type')
+                  ->orWhere('sample_type', 'O')
+                  ->orWhereNotIn('sample_type', ['CONTROL', 'Control', 'control']);
+            })
+            ->where(function ($q) {
+                $q->whereNull('control_type')
+                  ->orWhere('control_type', '');
+            })
+            ->whereNotNull('from_depth')
+            ->whereNotNull('to_depth')
+            ->orderBy('from_depth', 'asc')
+            ->orderBy('id', 'asc')
+            ->get(['id', 'sample_number', 'from_depth', 'to_depth']);
+
+        $gapValidations = DrillHoleGapValidation::where('barreno_id', $this->selectedBarrenoId)
+            ->get(['from_depth', 'to_depth']);
+
+        $overlapsCount = 0;
+        $gapsCount = 0;
+        $overlapIds = [];
+        $gapIds = [];
+        $hasTrailingGap = false;
+
+        $maxTo = $startDepth;
+        $maxToSample = null;
+
+        foreach ($samples as $sample) {
+            $from = (float) $sample->from_depth;
+            $to = (float) $sample->to_depth;
+
+            if ($from >= $to) {
+                $overlapsCount++;
+                $overlapIds[] = (int) $sample->id;
+            } elseif ($maxToSample !== null && $from < ($maxTo - 0.001)) {
+                $overlapsCount++;
+                $overlapIds[] = (int) $sample->id;
+                $overlapIds[] = (int) $maxToSample->id;
+            } elseif ($maxToSample === null && $from < ($startDepth - 0.001)) {
+                $overlapsCount++;
+                $overlapIds[] = (int) $sample->id;
+            } elseif (round($from - $maxTo, 3) > 0.011) {
+                $isValidated = $gapValidations->contains(function ($gv) use ($maxTo, $from) {
+                    return ((float) $gv->from_depth <= $maxTo + 0.01)
+                        && ((float) $gv->to_depth >= $from - 0.01);
+                });
+
+                if (!$isValidated) {
+                    $gapsCount++;
+                    $gapIds[] = (int) $sample->id;
+                }
+            }
+
+            if ($maxToSample === null || $to > $maxTo) {
+                $maxTo = $to;
+                $maxToSample = $sample;
+            }
+        }
+
+        if ($maxDepth !== null && $maxDepth > 0 && $maxToSample !== null && round($maxDepth - $maxTo, 3) > 0.011) {
+            $isTrailingValidated = $gapValidations->contains(function ($gv) use ($maxTo, $maxDepth) {
+                return ((float) $gv->from_depth <= $maxTo + 0.01)
+                    && ((float) $gv->to_depth >= $maxDepth - 0.01);
+            });
+
+            if (!$isTrailingValidated) {
+                $hasTrailingGap = true;
+                $gapsCount++;
+                $gapIds[] = (int) $maxToSample->id;
+            }
+        }
+
+        $overlapIds = array_values(array_unique($overlapIds));
+        $gapIds = array_values(array_unique($gapIds));
+        $allIssueIds = array_values(array_unique(array_merge($overlapIds, $gapIds)));
+
+        return $this->cachedIntervalIssues = [
+            'overlaps_count'     => $overlapsCount,
+            'gaps_count'         => $gapsCount,
+            'overlap_sample_ids' => $overlapIds,
+            'gap_sample_ids'     => $gapIds,
+            'all_issue_ids'      => $allIssueIds,
+            'has_trailing_gap'   => $hasTrailingGap,
+        ];
+    }
 
     /**
      * Consolidar consultas de métricas del barreno en una sola consulta SQL optimizada.
@@ -2358,6 +2645,7 @@ class AgileCapture extends Page implements HasForms, HasTable
     public function onQcPhotosUpdated(): void
     {
         $this->cachedBarrenoMetrics = null;
+        $this->cachedIntervalIssues = null;
         $this->flushCachedTableRecords();
         if (! empty($this->mountedActions)) {
             $this->pendingTableRefreshAfterModalClose = true;
@@ -2458,13 +2746,59 @@ class AgileCapture extends Page implements HasForms, HasTable
         }
     }
 
+    /**
+     * Proyecta los intervalos de otras muestras del barreno (considerando cascada opcional)
+     * y retorna aquellas que traslapan con [from, to].
+     */
+    protected static function findOverlappingSamples(
+        DrillHoleSample $record,
+        float $from,
+        float $to,
+        bool $cascadeSubsequent = false
+    ): Collection {
+        $cascadeDiff = ($cascadeSubsequent && $record->to_depth !== null)
+            ? ($to - (float) $record->to_depth)
+            : 0.0;
+
+        $query = DrillHoleSample::where('barreno_id', $record->barreno_id)
+            ->where('id', '!=', $record->id)
+            ->whereNotNull('from_depth')
+            ->whereNotNull('to_depth')
+            ->select(['id', 'sample_number', 'from_depth', 'to_depth', 'work_order_id', 'is_archived']);
+
+        if ($cascadeSubsequent && abs($cascadeDiff) > 0.0001) {
+            $query->with('workOrder');
+        }
+
+        $origTo = $record->to_depth !== null ? (float) $record->to_depth : null;
+
+        return $query->orderBy('from_depth')->get()->map(function ($other) use ($cascadeSubsequent, $cascadeDiff, $origTo) {
+            $oFrom = (float) $other->from_depth;
+            $oTo = (float) $other->to_depth;
+
+            if ($cascadeSubsequent && $origTo !== null && abs($cascadeDiff) > 0.0001 && $oFrom >= ($origTo - 0.0001) && !$other->isSent()) {
+                $other = clone $other;
+                $other->from_depth = round($oFrom + $cascadeDiff, 2);
+                $other->to_depth = round($oTo + $cascadeDiff, 2);
+            }
+
+            return $other;
+        })->filter(function ($other) use ($from, $to) {
+            $oFrom = (float) $other->from_depth;
+            $oTo = (float) $other->to_depth;
+            return ($from < $oTo - 0.001) && ($to > $oFrom + 0.001);
+        })->values();
+    }
+
     public static function evaluateSampleInterval(
         DrillHoleSample $record,
         mixed $fromVal,
         mixed $toVal,
         mixed $recupVal = null,
         mixed $weightVal = null,
-        mixed $commentsVal = null
+        mixed $commentsVal = null,
+        bool $allowOverlap = false,
+        bool $cascadeSubsequent = false
     ): array {
         $result = [
             'is_valid' => true,
@@ -2523,14 +2857,43 @@ class AgileCapture extends Page implements HasForms, HasTable
             $result['errors'][] = "La profundidad 'Hasta' ({$to} m) excede la profundidad máxima del barreno ({$barreno->max_depth} m).";
         }
 
-        // Obtener otras muestras del barreno con from/to definidos
-        $otherOriginals = DrillHoleSample::where('barreno_id', $record->barreno_id)
+        // Obtener otras muestras del barreno con from/to definidos (proyectando cascada si aplica)
+        $origTo = $record->to_depth !== null ? (float) $record->to_depth : null;
+        $cascadeDiff = ($cascadeSubsequent && $origTo !== null) ? ($to - $origTo) : 0.0;
+        $shouldProjectCascade = $cascadeSubsequent && $origTo !== null && abs($cascadeDiff) > 0.0001;
+
+        $otherQuery = DrillHoleSample::where('barreno_id', $record->barreno_id)
             ->where('id', '!=', $record->id)
             ->whereNotNull('from_depth')
             ->whereNotNull('to_depth')
-            ->select(['id', 'sample_number', 'from_depth', 'to_depth'])
-            ->orderBy('from_depth')
-            ->get();
+            ->select(['id', 'sample_number', 'from_depth', 'to_depth', 'work_order_id', 'is_archived'])
+            ->orderBy('from_depth');
+
+        if ($shouldProjectCascade) {
+            $otherQuery->with('workOrder');
+        }
+
+        $cascadeExceededMaxDepth = false;
+        $otherOriginals = $otherQuery->get()->map(function ($other) use ($shouldProjectCascade, $origTo, $cascadeDiff, $barreno, &$cascadeExceededMaxDepth) {
+            $oFrom = (float) $other->from_depth;
+            $oTo = (float) $other->to_depth;
+
+            if ($shouldProjectCascade && $oFrom >= ($origTo - 0.0001) && !$other->isSent()) {
+                $other = clone $other;
+                $other->from_depth = round($oFrom + $cascadeDiff, 2);
+                $other->to_depth = round($oTo + $cascadeDiff, 2);
+
+                if ($barreno?->max_depth !== null && (float) $barreno->max_depth > 0 && (float) $other->to_depth > (float) $barreno->max_depth + 0.001) {
+                    $cascadeExceededMaxDepth = true;
+                }
+            }
+
+            return $other;
+        });
+
+        if ($cascadeExceededMaxDepth) {
+            $result['warnings'][] = "El desplazamiento en cascada empujará muestras posteriores por encima de la profundidad máxima del barreno ({$barreno->max_depth} m).";
+        }
 
         // 1. Detectar traslapes
         $overlapping = $otherOriginals->filter(function ($other) use ($from, $to) {
@@ -2540,7 +2903,11 @@ class AgileCapture extends Page implements HasForms, HasTable
         });
 
         foreach ($overlapping as $overlap) {
-            $result['errors'][] = "Traslape con muestra #{$overlap->sample_number} ({$overlap->from_depth}m - {$overlap->to_depth}m).";
+            if ($allowOverlap) {
+                $result['warnings'][] = "Traslape con muestra #{$overlap->sample_number} ({$overlap->from_depth}m - {$overlap->to_depth}m) — permitido al guardar por tu perfil; deberá corregirse antes de enviar al laboratorio.";
+            } else {
+                $result['errors'][] = "Traslape con muestra #{$overlap->sample_number} ({$overlap->from_depth}m - {$overlap->to_depth}m).";
+            }
         }
 
         // 2. Detectar GAPs

@@ -83,4 +83,9 @@ class DrillHoleSamplePolicy
         return $authUser->can('Reorder:DrillHoleSample');
     }
 
+    public function saveWithIntervalOverlap(AuthUser $authUser): bool
+    {
+        return $authUser->can('SaveWithIntervalOverlap:DrillHoleSample');
+    }
+
 }

@@ -147,6 +147,8 @@ class SampleValidationService
                 $minSampleWeight = (float) ($settings->min_sample_weight ?? 0.50);
                 $maxSampleWeight = (float) ($settings->max_sample_weight ?? 15.00);
 
+                $draftIds = $samples->pluck('id')->filter()->values()->all();
+
                 $barrenoSampleNumbers = $samples->pluck('sample_number')
                     ->filter(fn($n) => !empty($n))
                     ->unique()
@@ -166,6 +168,7 @@ class SampleValidationService
 
                         foreach (array_chunk($barrenoSampleNumbers, 500) as $chunkNums) {
                             $off = DrillHoleSample::where('proyecto_id', $pId)
+                                ->when(!empty($draftIds), fn ($q) => $q->whereNotIn('id', $draftIds))
                                 ->where(function ($q) {
                                     $q->where('status', 'official')
                                       ->orWhere('capture_source', 'manual');

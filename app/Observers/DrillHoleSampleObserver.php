@@ -110,6 +110,20 @@ class DrillHoleSampleObserver
         WorkOrder::syncSamplesQuantity($drillHoleSample->work_order_id);
     }
 
+    private static bool $suspendDepthCascade = false;
+
+    public static function withoutDepthCascade(callable $callback): mixed
+    {
+        $previous = self::$suspendDepthCascade;
+        self::$suspendDepthCascade = true;
+
+        try {
+            return $callback();
+        } finally {
+            self::$suspendDepthCascade = $previous;
+        }
+    }
+
     public function updated(DrillHoleSample $drillHoleSample): void
     {
         if (!WorkOrder::isSampleQuantitySyncSuspended() && $drillHoleSample->wasChanged('work_order_id')) {
@@ -119,7 +133,7 @@ class DrillHoleSampleObserver
             ]);
         }
 
-        if ($drillHoleSample->wasChanged('to_depth')) {
+        if (!self::$suspendDepthCascade && $drillHoleSample->wasChanged('to_depth')) {
             $difference = $drillHoleSample->to_depth - $drillHoleSample->getOriginal('to_depth');
 
             if ($difference != 0) {
