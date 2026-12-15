@@ -162,6 +162,50 @@ class DrillHole extends Model
     }
 
     /**
+     * Resuelve el sede_id del barreno con fallback al proyecto y a sus muestras.
+     */
+    public function resolveSedeId(): ?int
+    {
+        if (! empty($this->sede_id)) {
+            return (int) $this->sede_id;
+        }
+
+        if (! empty($this->proyecto_id)) {
+            $proyectoSedeId = $this->relationLoaded('proyecto')
+                ? $this->proyecto?->sede_id
+                : Proyecto::where('id', $this->proyecto_id)->value('sede_id');
+
+            if (! empty($proyectoSedeId)) {
+                return (int) $proyectoSedeId;
+            }
+        }
+
+        $sampleSedeId = DrillHoleSample::query()
+            ->join('proyectos', 'proyectos.id', '=', 'drill_hole_samples.proyecto_id')
+            ->where('drill_hole_samples.barreno_id', $this->id)
+            ->whereNotNull('proyectos.sede_id')
+            ->orderByDesc('drill_hole_samples.id')
+            ->value('proyectos.sede_id');
+
+        return $sampleSedeId ? (int) $sampleSedeId : null;
+    }
+
+    /**
+     * Resuelve el sede_id consultando el barreno directamente por ID en BD.
+     */
+    public static function resolveSedeIdById(?int $barrenoId): ?int
+    {
+        if (! $barrenoId) {
+            return null;
+        }
+
+        return static::query()
+            ->select(['id', 'sede_id', 'proyecto_id'])
+            ->find($barrenoId)
+            ?->resolveSedeId();
+    }
+
+    /**
      * Obtiene el nombre del usuario (geólogo/capturista) que cargó las muestras en borrador.
      */
     public function getDraftUploaderNameAttribute(): string

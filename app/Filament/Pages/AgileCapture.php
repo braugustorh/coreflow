@@ -1928,21 +1928,23 @@ class AgileCapture extends Page implements HasForms, HasTable
 
     protected function getWorkOrderSelectField(): Select
     {
-        $sedeId = $this->barreno?->sede_id;
-        if (!$sedeId && $this->selectedBarrenoId) {
-            $sedeId = DrillHole::where('id', $this->selectedBarrenoId)->value('sede_id')
-                ?? DrillHole::where('id', $this->selectedBarrenoId)->with('proyecto')->first()?->proyecto?->sede_id;
-        }
         $barrenoId = $this->selectedBarrenoId;
 
         return Select::make('work_order_id')
             ->label('Work Order')
-            ->options(function () use ($sedeId, $barrenoId) {
+            ->options(function () use ($barrenoId) {
+                $sedeId = DrillHole::resolveSedeIdById($barrenoId);
+
                 $query = WorkOrder::query()
                     ->select(['id', 'work_order_code', 'samples_quantity']);
 
                 if ($sedeId) {
-                    $query->where('sede_id', $sedeId);
+                    $query->where(function ($q) use ($sedeId, $barrenoId) {
+                        $q->where('sede_id', $sedeId);
+                        if ($barrenoId) {
+                            $q->orWhereHas('drillHoleSamples', fn ($sq) => $sq->where('barreno_id', $barrenoId));
+                        }
+                    });
                 }
 
                 // Descartar de inmediato WOs ya enviadas al laboratorio (filtro indexado rápido)
@@ -1976,7 +1978,22 @@ class AgileCapture extends Page implements HasForms, HasTable
                     ->unique('work_orders', 'work_order_code')
                     ->placeholder('Ej: 260801'),
             ])
-            ->createOptionUsing(function (array $data) use ($sedeId) {
+            ->createOptionAction(function (TableAction $action) use ($barrenoId) {
+                return $action->beforeFormFilled(function (TableAction $action) use ($barrenoId): void {
+                    if (DrillHole::resolveSedeIdById($barrenoId) === null) {
+                        $this->notifyMissingBarrenoSede($barrenoId);
+                        $action->halt();
+                    }
+                });
+            })
+            ->createOptionUsing(function (array $data) use ($barrenoId) {
+                $sedeId = DrillHole::resolveSedeIdById($barrenoId);
+
+                if ($sedeId === null) {
+                    $this->notifyMissingBarrenoSede($barrenoId);
+                    throw new \Filament\Support\Exceptions\Halt();
+                }
+
                 $wo = WorkOrder::create([
                     'work_order_code'  => trim($data['work_order_code']),
                     'sede_id'          => $sedeId,
@@ -1984,6 +2001,29 @@ class AgileCapture extends Page implements HasForms, HasTable
                 ]);
                 return $wo->id;
             });
+    }
+
+    protected function notifyMissingBarrenoSede(?int $barrenoId): void
+    {
+        $notification = Notification::make()
+            ->title('Distrito requerido en el barreno')
+            ->body('Este barreno no tiene un Distrito asignado ni muestras con proyecto para determinarlo. Agrega el Distrito al barreno antes de crear una nueva Work Order.')
+            ->danger()
+            ->persistent();
+
+        if ($barrenoId) {
+            $barreno = DrillHole::find($barrenoId);
+            if ($barreno && \App\Filament\Resources\DrillHoles\DrillHoleResource::canEdit($barreno)) {
+                $notification->actions([
+                    TableAction::make('editar_barreno')
+                        ->label('Editar Barreno')
+                        ->url(\App\Filament\Resources\DrillHoles\DrillHoleResource::getUrl('edit', ['record' => $barreno]))
+                        ->button(),
+                ]);
+            }
+        }
+
+        $notification->send();
     }
 
     protected function executeWorkOrderAssignment(array $targetIds, int $workOrderId): void

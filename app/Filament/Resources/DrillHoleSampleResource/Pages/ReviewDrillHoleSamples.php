@@ -235,7 +235,7 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                 })
                 ->form(function (): array {
                     $barrenoId = (int) $this->record;
-                    $barrenoSedeId = $this->drillHole?->sede_id ?? $this->drillHole?->proyecto?->sede_id;
+                    $barrenoSedeId = DrillHole::resolveSedeIdById($barrenoId);
 
                     return [
                         Forms\Components\Radio::make('scope')
@@ -477,7 +477,7 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
     public function table(Table $table): Table
     {
         $barrenoId = (int)$this->record;
-        $barrenoSedeId = $this->drillHole?->sede_id ?? $this->drillHole?->proyecto?->sede_id;
+        $barrenoSedeId = DrillHole::resolveSedeIdById($barrenoId);
 
         $standardNamesMap = null;
         $resolveStandardName = function (?string $raw) use (&$standardNamesMap): ?string {
@@ -1004,7 +1004,7 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
     {
         return Forms\Components\Select::make('work_order_id')
             ->label('Work Order')
-            ->options(fn() => $this->getAvailableWorkOrderOptions($barrenoSedeId, $barrenoId))
+            ->options(fn() => $this->getAvailableWorkOrderOptions(DrillHole::resolveSedeIdById($barrenoId) ?? $barrenoSedeId, $barrenoId))
             ->searchable()
             ->required()
             ->createOptionForm([
@@ -1017,14 +1017,52 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
                     ->unique('work_orders', 'work_order_code')
                     ->placeholder('Ej: 260801'),
             ])
-            ->createOptionUsing(function (array $data) use ($barrenoSedeId) {
+            ->createOptionAction(function (Actions\Action $action) use ($barrenoId, $barrenoSedeId) {
+                return $action->beforeFormFilled(function (Actions\Action $action) use ($barrenoId, $barrenoSedeId): void {
+                    if ((DrillHole::resolveSedeIdById($barrenoId) ?? $barrenoSedeId) === null) {
+                        $this->notifyMissingBarrenoSede($barrenoId);
+                        $action->halt();
+                    }
+                });
+            })
+            ->createOptionUsing(function (array $data) use ($barrenoId, $barrenoSedeId) {
+                $resolvedSedeId = DrillHole::resolveSedeIdById($barrenoId) ?? $barrenoSedeId;
+
+                if ($resolvedSedeId === null) {
+                    $this->notifyMissingBarrenoSede($barrenoId);
+                    throw new \Filament\Support\Exceptions\Halt();
+                }
+
                 $wo = WorkOrder::create([
                     'work_order_code' => trim($data['work_order_code']),
-                    'sede_id'          => $barrenoSedeId,
+                    'sede_id'          => $resolvedSedeId,
                     'samples_quantity' => 0,
                 ]);
                 return $wo->id;
             });
+    }
+
+    protected function notifyMissingBarrenoSede(?int $barrenoId): void
+    {
+        $notification = Notification::make()
+            ->title('Distrito requerido en el barreno')
+            ->body('Este barreno no tiene un Distrito asignado ni muestras con proyecto para determinarlo. Agrega el Distrito al barreno antes de crear una nueva Work Order.')
+            ->danger()
+            ->persistent();
+
+        if ($barrenoId) {
+            $barreno = DrillHole::find($barrenoId);
+            if ($barreno && \App\Filament\Resources\DrillHoles\DrillHoleResource::canEdit($barreno)) {
+                $notification->actions([
+                    Actions\Action::make('editar_barreno')
+                        ->label('Editar Barreno')
+                        ->url(\App\Filament\Resources\DrillHoles\DrillHoleResource::getUrl('edit', ['record' => $barreno]))
+                        ->button(),
+                ]);
+            }
+        }
+
+        $notification->send();
     }
 
     protected function getAvailableWorkOrderOptions(?int $barrenoSedeId, int $barrenoId): Collection
@@ -1033,7 +1071,10 @@ class ReviewDrillHoleSamples extends Page implements HasForms, HasTable
             ->select(['id', 'work_order_code', 'samples_quantity']);
 
         if ($barrenoSedeId) {
-            $query->where('sede_id', $barrenoSedeId);
+            $query->where(function ($q) use ($barrenoSedeId, $barrenoId) {
+                $q->where('sede_id', $barrenoSedeId)
+                    ->orWhereHas('drillHoleSamples', fn ($sq) => $sq->where('barreno_id', $barrenoId));
+            });
         }
 
         // Excluir órdenes ya enviadas al laboratorio

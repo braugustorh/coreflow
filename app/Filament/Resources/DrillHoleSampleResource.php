@@ -560,18 +560,26 @@ class DrillHoleSampleResource extends Resource
                             $barrenoId = null;
                             $firstRecord = $records->first();
                             if ($firstRecord) {
-                                $sedeId = $firstRecord->proyecto?->sede_id ?? $firstRecord->barreno?->sede_id;
                                 $barrenoId = $firstRecord->barreno_id;
+                                $sedeId = $firstRecord->proyecto?->sede_id
+                                    ?? \App\Models\DrillHole::resolveSedeIdById($barrenoId);
                             }
 
                             return [
                                 Forms\Components\Select::make('work_order_id')
                                     ->label('Work Order')
                                     ->options(function () use ($sedeId, $barrenoId) {
+                                        $resolvedSedeId = $sedeId ?? \App\Models\DrillHole::resolveSedeIdById($barrenoId);
+
                                         $query = WorkOrder::query()
                                             ->select(['id', 'work_order_code', 'samples_quantity']);
-                                        if ($sedeId) {
-                                            $query->where('sede_id', $sedeId);
+                                        if ($resolvedSedeId) {
+                                            $query->where(function ($q) use ($resolvedSedeId, $barrenoId) {
+                                                $q->where('sede_id', $resolvedSedeId);
+                                                if ($barrenoId) {
+                                                    $q->orWhereHas('drillHoleSamples', fn ($sq) => $sq->where('barreno_id', $barrenoId));
+                                                }
+                                            });
                                         }
                                         $query->where(function ($q) {
                                             $q->where('sent_to_lab', false)->orWhereNull('sent_to_lab');
@@ -600,10 +608,26 @@ class DrillHoleSampleResource extends Resource
                                             ->unique('work_orders', 'work_order_code')
                                             ->placeholder('Ej: 260801'),
                                     ])
-                                    ->createOptionUsing(function (array $data) use ($sedeId) {
+                                    ->createOptionAction(function (\Filament\Actions\Action $action) use ($sedeId, $barrenoId) {
+                                        return $action->beforeFormFilled(function (\Filament\Actions\Action $action) use ($sedeId, $barrenoId): void {
+                                            $resolvedSedeId = $sedeId ?? \App\Models\DrillHole::resolveSedeIdById($barrenoId);
+                                            if ($resolvedSedeId === null) {
+                                                static::notifyMissingBarrenoSede($barrenoId);
+                                                $action->halt();
+                                            }
+                                        });
+                                    })
+                                    ->createOptionUsing(function (array $data) use ($sedeId, $barrenoId) {
+                                        $resolvedSedeId = $sedeId ?? \App\Models\DrillHole::resolveSedeIdById($barrenoId);
+
+                                        if ($resolvedSedeId === null) {
+                                            static::notifyMissingBarrenoSede($barrenoId);
+                                            throw new \Filament\Support\Exceptions\Halt();
+                                        }
+
                                         $wo = WorkOrder::create([
                                             'work_order_code' => trim($data['work_order_code']),
-                                            'sede_id' => $sedeId,
+                                            'sede_id' => $resolvedSedeId,
                                             'samples_quantity' => 0,
                                         ]);
                                         return $wo->id;
@@ -757,6 +781,29 @@ class DrillHoleSampleResource extends Resource
             );
     }
 
+
+    protected static function notifyMissingBarrenoSede(?int $barrenoId): void
+    {
+        $notification = Notification::make()
+            ->title('Distrito requerido en el barreno')
+            ->body('Este barreno no tiene un Distrito asignado ni muestras con proyecto para determinarlo. Agrega el Distrito al barreno antes de crear una nueva Work Order.')
+            ->danger()
+            ->persistent();
+
+        if ($barrenoId) {
+            $barreno = \App\Models\DrillHole::find($barrenoId);
+            if ($barreno && \App\Filament\Resources\DrillHoles\DrillHoleResource::canEdit($barreno)) {
+                $notification->actions([
+                    \Filament\Actions\Action::make('editar_barreno')
+                        ->label('Editar Barreno')
+                        ->url(\App\Filament\Resources\DrillHoles\DrillHoleResource::getUrl('edit', ['record' => $barreno]))
+                        ->button(),
+                ]);
+            }
+        }
+
+        $notification->send();
+    }
 
     public static function getPages(): array
     {
