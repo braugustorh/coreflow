@@ -1187,14 +1187,14 @@ class AgileCapture extends Page implements HasForms, HasTable
                                     ->visible(fn (?DrillHoleSample $record) => $record?->sample_type !== 'Control')
                                     ->helperText(function (Get $get, ?DrillHoleSample $record): string {
                                         if (!$record || $record->to_depth === null) {
-                                            return 'Desmarcado por defecto. Actívalo solo si modificas "Hasta (TO)" y deseas desplazar automáticamente las muestras posteriores no enviadas.';
+                                            return 'Actívalo si cambiaste "Hasta (TO)" y quieres recorrer automáticamente las profundidades de las muestras siguientes (no afecta las ya enviadas al laboratorio).';
                                         }
 
                                         $newTo = is_numeric($get('to_depth')) ? (float) $get('to_depth') : null;
                                         $origTo = (float) $record->to_depth;
 
                                         if ($newTo === null || abs($newTo - $origTo) < 0.0001) {
-                                            return 'Desmarcado por defecto. Actívalo solo si modificas "Hasta (TO)" y deseas desplazar automáticamente las muestras posteriores no enviadas.';
+                                            return 'Actívalo si cambiaste "Hasta (TO)" y quieres recorrer automáticamente las profundidades de las muestras siguientes (no afecta las ya enviadas al laboratorio).';
                                         }
 
                                         $diff = round($newTo - $origTo, 2);
