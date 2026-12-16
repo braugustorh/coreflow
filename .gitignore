@@ -16,6 +16,8 @@
 /public/build
 /public/hot
 /public/storage
+/public/css/zeeshantariq
+/public/js/zeeshantariq
 /storage/*.key
 /storage/pail
 /vendor

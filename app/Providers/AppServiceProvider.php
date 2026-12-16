@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Support\FilamentAssetManager;
+use Filament\Support\Assets\AssetManager;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\URL;
 
@@ -12,7 +14,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->extend(
+            AssetManager::class,
+            fn (): AssetManager => new FilamentAssetManager,
+        );
     }
 
     /**
@@ -30,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
                 ->numbers();
         });
 
-        if (app()->environment('local') || str_contains(request()->getHost(), 'ngrok')) {
+        if (str_contains(request()->getHost(), 'ngrok') || request()->header('X-Forwarded-Proto') === 'https') {
             URL::forceScheme('https');
         }
     }
