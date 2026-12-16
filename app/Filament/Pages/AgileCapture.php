@@ -91,6 +91,28 @@ class AgileCapture extends Page implements HasForms, HasTable
     }
 
     /**
+     * Determina si un registro corresponde a una muestra de control (QA/QC).
+     */
+    protected static function isControlRecord(?DrillHoleSample $record): bool
+    {
+        return $record !== null && strtoupper(trim((string) $record->sample_type)) === 'CONTROL';
+    }
+
+    /**
+     * Determina si el tipo de control representa un Estándar (CRM).
+     */
+    protected static function isStandardControlType(?string $controlType): bool
+    {
+        $val = strtoupper(trim((string) $controlType));
+
+        return str_contains($val, 'STAND')
+            || str_starts_with($val, 'STD-')
+            || $val === 'STD'
+            || $val === 'ESTANDAR'
+            || $val === 'ESTÁNDAR';
+    }
+
+    /**
      * Determina si el usuario puede guardar muestras editadas aunque exista traslape de intervalos.
      */
     public static function canSaveWithIntervalOverlap(): bool
@@ -465,13 +487,12 @@ class AgileCapture extends Page implements HasForms, HasTable
                     $errors[] = "Fila " . ($index + 1) . ": La Muestra Original duplicada es requerida.";
                     continue;
                 }
-                $minWeight = (float) (\App\Models\SampleSetting::getSettings()->min_sample_weight ?? 0.50);
                 $maxWeight = (float) (\App\Models\SampleSetting::getSettings()->max_sample_weight ?? 15.00);
 
                 if (isset($data['weight']) && trim((string)$data['weight']) !== '') {
                     $wVal = (float) $data['weight'];
-                    if ($wVal < $minWeight || $wVal > $maxWeight) {
-                        $errors[] = "Fila " . ($index + 1) . ": El Peso ({$wVal} kg) debe estar entre {$minWeight} kg y {$maxWeight} kg.";
+                    if ($wVal <= 0 || $wVal > $maxWeight) {
+                        $errors[] = "Fila " . ($index + 1) . ": El Peso ({$wVal} kg) debe ser mayor a 0 kg y no superar {$maxWeight} kg.";
                         continue;
                     }
                 }
@@ -1050,8 +1071,8 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->label('Desde (FROM)')
                                         ->numeric()
                                         ->step(0.01)
-                                        ->required(fn (?DrillHoleSample $record) => $record?->sample_type !== 'Control')
-                                        ->disabled(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control')
+                                        ->required(fn (?DrillHoleSample $record) => !static::isControlRecord($record))
+                                        ->disabled(fn (?DrillHoleSample $record) => static::isControlRecord($record))
                                         ->live(debounce: 500)
                                         ->afterStateUpdated(function (Get $get, Set $set, ?string $state) {
                                             $from = is_numeric($state) ? (float) $state : null;
@@ -1063,7 +1084,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         })
                                         ->rules([
                                             fn (Get $get, ?DrillHoleSample $record) => function (string $attribute, $value, \Closure $fail) use ($get, $record) {
-                                                if (!$record || $record->sample_type === 'Control' || !is_numeric($value)) return;
+                                                if (!$record || static::isControlRecord($record) || !is_numeric($value)) return;
                                                 $from = (float) $value;
                                                 $to = is_numeric($get('to_depth')) ? (float) $get('to_depth') : null;
                                                 if ($from < 0) {
@@ -1092,8 +1113,8 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->label('Hasta (TO)')
                                         ->numeric()
                                         ->step(0.01)
-                                        ->required(fn (?DrillHoleSample $record) => $record?->sample_type !== 'Control')
-                                        ->disabled(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control')
+                                        ->required(fn (?DrillHoleSample $record) => !static::isControlRecord($record))
+                                        ->disabled(fn (?DrillHoleSample $record) => static::isControlRecord($record))
                                         ->live(debounce: 500)
                                         ->afterStateUpdated(function (Get $get, Set $set, ?string $state) {
                                             $to = is_numeric($state) ? (float) $state : null;
@@ -1105,7 +1126,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         })
                                         ->rules([
                                             fn (Get $get, ?DrillHoleSample $record) => function (string $attribute, $value, \Closure $fail) use ($get, $record) {
-                                                if (!$record || $record->sample_type === 'Control' || !is_numeric($value)) return;
+                                                if (!$record || static::isControlRecord($record) || !is_numeric($value)) return;
                                                 $to = (float) $value;
                                                 $from = is_numeric($get('from_depth')) ? (float) $get('from_depth') : null;
                                                 if ($from !== null && $from >= $to) {
@@ -1151,7 +1172,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->label('Recuperación (Sample Length) [m]')
                                         ->numeric()
                                         ->step(0.01)
-                                        ->disabled(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control')
+                                        ->disabled(fn (?DrillHoleSample $record) => static::isControlRecord($record))
                                         ->live(debounce: 500)
                                         ->afterStateUpdated(function (Get $get, Set $set) {
                                             static::maybeAutofillLowRecoveryComment($get, $set);
@@ -1159,7 +1180,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->helperText('Testigo físico recuperado en metros')
                                         ->rules([
                                             fn (Get $get, ?DrillHoleSample $record) => function (string $attribute, $value, \Closure $fail) use ($get, $record) {
-                                                if (!$record || $record->sample_type === 'Control' || $value === null || $value === '') return;
+                                                if (!$record || static::isControlRecord($record) || $value === null || $value === '') return;
                                                 $recup = (float) $value;
                                                 $from = is_numeric($get('from_depth')) ? (float) $get('from_depth') : null;
                                                 $to = is_numeric($get('to_depth')) ? (float) $get('to_depth') : null;
@@ -1175,7 +1196,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                     Select::make('core_size')
                                         ->label('Diámetro (Core Size)')
                                         ->options(DrillHoleSample::CORE_SIZE_OPTIONS)
-                                        ->visible(fn(Get $get, ?DrillHoleSample $record) => ($record?->sample_type !== 'Control') || str_contains(strtoupper(trim((string) $get('control_type'))), 'DUP'))
+                                        ->visible(fn(Get $get, ?DrillHoleSample $record) => !static::isControlRecord($record) || str_contains(strtoupper(trim((string) $get('control_type'))), 'DUP'))
                                         ->placeholder('Seleccione diámetro...'),
                                 ]),
 
@@ -1184,7 +1205,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                     ->default(false)
                                     ->afterStateHydrated(fn (Checkbox $component) => $component->state(false))
                                     ->live()
-                                    ->visible(fn (?DrillHoleSample $record) => $record?->sample_type !== 'Control')
+                                    ->visible(fn (?DrillHoleSample $record) => !static::isControlRecord($record))
                                     ->helperText(function (Get $get, ?DrillHoleSample $record): string {
                                         if (!$record || $record->to_depth === null) {
                                             return 'Actívalo si cambiaste "Hasta (TO)" y quieres recorrer automáticamente las profundidades de las muestras siguientes (no afecta las ya enviadas al laboratorio).';
@@ -1233,10 +1254,19 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->step(0.001)
                                         ->rules(['decimal:0,3'])
                                         ->live(debounce: 500)
-                                        ->columnSpan(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control' ? 1 : 2)
-                                        ->helperText(function () {
-                                            $min = SampleSetting::getSettings()->min_sample_weight ?? 0.50;
-                                            $max = SampleSetting::getSettings()->max_sample_weight ?? 15.00;
+                                        ->columnSpan(fn (?DrillHoleSample $record) => static::isControlRecord($record) ? 1 : 2)
+                                        ->helperText(function (Get $get, ?DrillHoleSample $record) {
+                                            $settings = SampleSetting::getSettings();
+                                            $min = $settings->min_sample_weight ?? 0.50;
+                                            $max = $settings->max_sample_weight ?? 15.00;
+                                            if (static::isControlRecord($record)) {
+                                                $ctrlType = $get('control_type') ?: $record?->control_type;
+                                                if (static::isStandardControlType($ctrlType)) {
+                                                    $stdWeight = $settings->standard_weight ?? 0.065;
+                                                    return "Peso de referencia CRM: ~{$stdWeight} kg (máx. {$max} kg)";
+                                                }
+                                                return "Peso mayor a 0 kg (máx. {$max} kg)";
+                                            }
                                             return "Rango esperado: {$min} kg a {$max} kg";
                                         }),
 
@@ -1254,26 +1284,28 @@ class AgileCapture extends Page implements HasForms, HasTable
                                             }
                                             return $options;
                                         })
-                                        ->formatStateUsing(function ($state) {
-                                            if (!$state) return null;
+                                        ->formatStateUsing(function ($state, ?DrillHoleSample $record) {
+                                            if (!$state) {
+                                                return $record?->standard_sample_id ? 'Standard' : null;
+                                            }
+                                            if (static::isStandardControlType((string) $state)) return 'Standard';
                                             $val = strtoupper(trim((string) $state));
-                                            if (str_contains($val, 'STAND')) return 'Standard';
                                             if (str_contains($val, 'DUP')) return 'Duplicate';
                                             return $state;
                                         })
                                         ->live()
                                         ->afterStateUpdated(function (Set $set, ?string $state) {
-                                            $val = strtoupper(trim((string) $state));
-                                            if (!str_contains($val, 'STAND')) {
+                                            if (!static::isStandardControlType($state)) {
                                                 $set('standard_sample_id', null);
                                             }
+                                            $val = strtoupper(trim((string) $state));
                                             if (!str_contains($val, 'DUP')) {
                                                 $set('duplicate_sample_id', null);
                                                 $set('core_size', null);
                                             }
                                         })
-                                        ->visible(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control')
-                                        ->required(fn (?DrillHoleSample $record) => $record?->sample_type === 'Control'),
+                                        ->visible(fn (?DrillHoleSample $record) => static::isControlRecord($record))
+                                        ->required(fn (?DrillHoleSample $record) => static::isControlRecord($record)),
 
                                     Select::make('standard_sample_id')
                                         ->label('Tipo de Estándar (STD)')
@@ -1294,14 +1326,12 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->placeholder('Seleccione un estándar...')
                                         ->columnSpanFull()
                                         ->required(function (Get $get, ?DrillHoleSample $record) {
-                                            if ($record?->sample_type !== 'Control') return false;
-                                            $ctrl = strtoupper(trim((string) $get('control_type')));
-                                            return str_contains($ctrl, 'STAND');
+                                            if (!static::isControlRecord($record)) return false;
+                                            return static::isStandardControlType($get('control_type'));
                                         })
                                         ->visible(function (Get $get, ?DrillHoleSample $record) {
-                                            if ($record?->sample_type !== 'Control') return false;
-                                            $ctrl = strtoupper(trim((string) $get('control_type')));
-                                            return str_contains($ctrl, 'STAND');
+                                            if (!static::isControlRecord($record)) return false;
+                                            return static::isStandardControlType($get('control_type'));
                                         }),
 
                                     Select::make('duplicate_sample_id')
@@ -1336,12 +1366,12 @@ class AgileCapture extends Page implements HasForms, HasTable
                                         ->placeholder('Seleccione la muestra original...')
                                         ->columnSpanFull()
                                         ->required(function (Get $get, ?DrillHoleSample $record) {
-                                            if ($record?->sample_type !== 'Control') return false;
+                                            if (!static::isControlRecord($record)) return false;
                                             $ctrl = strtoupper(trim((string) $get('control_type')));
                                             return str_contains($ctrl, 'DUP');
                                         })
                                         ->visible(function (Get $get, ?DrillHoleSample $record) {
-                                            if ($record?->sample_type !== 'Control') return false;
+                                            if (!static::isControlRecord($record)) return false;
                                             $ctrl = strtoupper(trim((string) $get('control_type')));
                                             return str_contains($ctrl, 'DUP');
                                         }),
@@ -1357,7 +1387,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                     ->placeholder('Observaciones relevantes sobre la muestra o el tramo...')
                                     ->rows(3)
                                     ->required(function (Get $get, ?DrillHoleSample $record) {
-                                        if (!$record || $record->sample_type === 'Control') return false;
+                                        if (!$record || static::isControlRecord($record)) return false;
                                         $from = is_numeric($get('from_depth')) ? (float) $get('from_depth') : null;
                                         $to = is_numeric($get('to_depth')) ? (float) $get('to_depth') : null;
                                         $sl = is_numeric($get('sample_length')) ? (float) $get('sample_length') : null;
@@ -1393,7 +1423,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                         return $actions;
                     })
                     ->mutateDataUsing(function (?DrillHoleSample $record, array $data): array {
-                        if ($record?->sample_type !== 'Control'
+                        if (!static::isControlRecord($record)
                             && isset($data['from_depth'], $data['to_depth'])
                             && is_numeric($data['from_depth'])
                             && is_numeric($data['to_depth'])
@@ -1404,31 +1434,35 @@ class AgileCapture extends Page implements HasForms, HasTable
                         return $data;
                     })
                     ->before(function (EditAction $action, DrillHoleSample $record, array $data) {
-                        if ($record->sample_type === 'Control') {
+                        $statePrefix = "mountedActions.{$action->getNestingIndex()}.data.";
+                        $failValidation = function (string $field, string $message) use ($statePrefix): never {
+                            Notification::make()
+                                ->title('No se puede guardar la muestra')
+                                ->body($message)
+                                ->danger()
+                                ->send();
+
+                            throw \Illuminate\Validation\ValidationException::withMessages([
+                                $statePrefix . $field => $message,
+                            ]);
+                        };
+
+                        if (static::isControlRecord($record)) {
                             $ctrl = strtoupper(trim((string)($data['control_type'] ?? '')));
                             if (empty($ctrl)) {
-                                throw \Illuminate\Validation\ValidationException::withMessages([
-                                    'control_type' => 'El Tipo de Control es requerido.',
-                                ]);
+                                $failValidation('control_type', 'El Tipo de Control es requerido.');
                             }
-                            if (str_contains($ctrl, 'STAND') && empty($data['standard_sample_id'])) {
-                                throw \Illuminate\Validation\ValidationException::withMessages([
-                                    'standard_sample_id' => 'El Estándar de Referencia es requerido.',
-                                ]);
+                            if (static::isStandardControlType($ctrl) && empty($data['standard_sample_id'])) {
+                                $failValidation('standard_sample_id', 'El Estándar de Referencia es requerido.');
                             }
                             if (str_contains($ctrl, 'DUP') && empty($data['duplicate_sample_id'])) {
-                                throw \Illuminate\Validation\ValidationException::withMessages([
-                                    'duplicate_sample_id' => 'La Muestra Original a duplicar es requerida.',
-                                ]);
+                                $failValidation('duplicate_sample_id', 'La Muestra Original a duplicar es requerida.');
                             }
                             if (isset($data['weight']) && trim((string)$data['weight']) !== '') {
                                 $wVal = (float)$data['weight'];
-                                $minWeight = (float) (\App\Models\SampleSetting::getSettings()->min_sample_weight ?? 0.50);
                                 $maxWeight = (float) (\App\Models\SampleSetting::getSettings()->max_sample_weight ?? 15.00);
-                                if ($wVal < $minWeight || $wVal > $maxWeight) {
-                                    throw \Illuminate\Validation\ValidationException::withMessages([
-                                        'weight' => "El Peso ({$wVal} kg) debe estar entre {$minWeight} kg y {$maxWeight} kg.",
-                                    ]);
+                                if ($wVal <= 0 || $wVal > $maxWeight) {
+                                    $failValidation('weight', "El Peso ({$wVal} kg) debe ser mayor a 0 kg y no superar {$maxWeight} kg.");
                                 }
                             }
                         } else {
@@ -1457,7 +1491,7 @@ class AgileCapture extends Page implements HasForms, HasTable
                                     ->send();
 
                                 throw \Illuminate\Validation\ValidationException::withMessages([
-                                    'from_depth' => $eval['errors'][0],
+                                    $statePrefix . 'from_depth' => $eval['errors'][0],
                                 ]);
                             }
                         }
@@ -1466,26 +1500,29 @@ class AgileCapture extends Page implements HasForms, HasTable
                         $shouldCascade = (bool) ($data['cascade_subsequent_samples'] ?? false);
                         unset($data['cascade_subsequent_samples']);
 
-                        if ($record->sample_type !== 'Control' && isset($data['from_depth'], $data['to_depth']) && is_numeric($data['from_depth']) && is_numeric($data['to_depth'])) {
+                        if (!static::isControlRecord($record) && isset($data['from_depth'], $data['to_depth']) && is_numeric($data['from_depth']) && is_numeric($data['to_depth'])) {
                             $data['length'] = round((float)$data['to_depth'] - (float)$data['from_depth'], 2);
                         }
-                        if ($record->sample_type === 'Control') {
+                        if (static::isControlRecord($record)) {
                             $data['from_depth'] = null;
                             $data['to_depth'] = null;
                             $data['length'] = null;
                             $data['sample_length'] = null;
 
-                            $ctrl = strtoupper(trim((string)($data['control_type'] ?? '')));
-                            if (!str_contains($ctrl, 'STAND')) {
+                            if (static::isStandardControlType($data['control_type'] ?? null)) {
+                                $data['control_type'] = 'Standard';
+                            } else {
                                 $data['standard_sample_id'] = null;
                             }
+
+                            $ctrl = strtoupper(trim((string)($data['control_type'] ?? '')));
                             if (!str_contains($ctrl, 'DUP')) {
                                 $data['duplicate_sample_id'] = null;
                                 $data['core_size'] = null;
                             }
                         }
 
-                        if ($shouldCascade && $record->sample_type !== 'Control') {
+                        if ($shouldCascade && !static::isControlRecord($record)) {
                             $record->update($data);
                         } else {
                             DrillHoleSampleObserver::withoutDepthCascade(fn () => $record->update($data));
@@ -2810,7 +2847,7 @@ class AgileCapture extends Page implements HasForms, HasTable
             'next_sample' => null,
         ];
 
-        if ($record->sample_type === 'Control') {
+        if (static::isControlRecord($record)) {
             $result['info'][] = 'Muestra de Control QA/QC (no requiere intervalos de perforación).';
             return $result;
         }
@@ -3034,7 +3071,7 @@ class AgileCapture extends Page implements HasForms, HasTable
         $total = count($allIds);
         $currentIndexDisplay = $currentIndex !== false ? $currentIndex + 1 : 1;
 
-        $isControl = $record->sample_type === 'Control';
+        $isControl = static::isControlRecord($record);
         $typeLabel = $isControl ? 'Control QA/QC' : 'Original';
         if ($isControl && !empty($record->control_type)) {
             $typeLabel = 'Control (' . $record->control_type . ')';
