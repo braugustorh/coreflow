@@ -45,7 +45,7 @@ class SamplingMonitorTable
                             ->whereNotNull('core_size')
                             ->limit(1),
                     ])
-                    ->with(['firstSample.barreno', 'firstSample.proyecto'])
+                    ->with(['firstSample.barreno.proyecto', 'firstSample.proyecto'])
                     ->withMin('drillHoleSamples', 'from_depth')
                     ->withMax('drillHoleSamples', 'to_depth')
                     ->withSum('drillHoleSamples', 'weight')
@@ -103,28 +103,45 @@ class SamplingMonitorTable
                     ->getStateUsing(function (WorkOrder $record): string {
                         $sample = $record->relationLoaded('firstSample')
                             ? $record->firstSample
-                            : $record->drillHoleSamples()->with('proyecto')->first();
+                            : $record->drillHoleSamples()->with(['barreno.proyecto', 'proyecto'])->first();
 
-                        return $sample?->proyecto?->nombre ?? '—';
+                        $projectName = $sample?->barreno?->proyecto?->nombre
+                            ?: $sample?->proyecto?->nombre;
+
+                        return filled($projectName) ? $projectName : 'No capturado';
                     })
+                    ->badge(fn (?string $state): bool => $state === 'No capturado')
+                    ->color(fn (?string $state): ?string => $state === 'No capturado' ? 'warning' : null)
                     ->searchable(query: function (Builder $query, string $search): Builder {
-                        return $query->whereHas(
-                            'drillHoleSamples.proyecto',
-                            fn($q) =>
-                            $q->where('nombre', 'like', "%{$search}%")
-                        );
+                        return $query->whereHas('drillHoleSamples', function (Builder $sampleQuery) use ($search): void {
+                            $sampleQuery
+                                ->whereHas('barreno.proyecto', fn (Builder $q) => $q->where('nombre', 'like', "%{$search}%"))
+                                ->orWhere(function (Builder $fallbackQuery) use ($search): void {
+                                    $fallbackQuery
+                                        ->where(function (Builder $noBarrenoProjectQuery): void {
+                                            $noBarrenoProjectQuery
+                                                ->whereNull('barreno_id')
+                                                ->orWhereHas('barreno', fn (Builder $bq) => $bq->whereNull('proyecto_id'));
+                                        })
+                                        ->whereHas('proyecto', fn (Builder $pq) => $pq->where('nombre', 'like', "%{$search}%"));
+                                });
+                        });
                     })
                     ->sortable(
-                        query: fn(Builder $query, string $direction): Builder =>
+                        query: fn (Builder $query, string $direction): Builder =>
                         $query->orderBy(
-                            DrillHoleSample::select('proyectos.nombre')
-                                ->join('proyectos', 'proyectos.id', '=', 'drill_hole_samples.proyecto_id')
+                            DrillHoleSample::query()
+                                ->selectRaw('COALESCE(barreno_proyectos.nombre, sample_proyectos.nombre)')
+                                ->leftJoin('drill_holes', 'drill_holes.id', '=', 'drill_hole_samples.barreno_id')
+                                ->leftJoin('proyectos as barreno_proyectos', 'barreno_proyectos.id', '=', 'drill_holes.proyecto_id')
+                                ->leftJoin('proyectos as sample_proyectos', 'sample_proyectos.id', '=', 'drill_hole_samples.proyecto_id')
                                 ->whereColumn('drill_hole_samples.work_order_id', 'work_orders.id')
+                                ->orderBy('drill_hole_samples.id')
                                 ->limit(1),
                             $direction
                         )
                     )
-                    ->icon('heroicon-o-map')
+                    ->icon(fn (?string $state): string => $state === 'No capturado' ? 'heroicon-o-exclamation-triangle' : 'heroicon-o-map')
                     ->weight('medium'),
 
                 // ── Métricas agregadas ──────────────────────────────────────
