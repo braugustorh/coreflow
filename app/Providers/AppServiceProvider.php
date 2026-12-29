@@ -30,7 +30,7 @@ class AppServiceProvider extends ServiceProvider
                 ->numbers();
         });
 
-        if (app()->environment('local') || str_contains(request()->getHost(), 'ngrok')) {
+        if (str_contains(request()->getHost(), 'ngrok') || request()->header('X-Forwarded-Proto') === 'https') {
             URL::forceScheme('https');
         }
     }

@@ -13,6 +13,8 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             ShieldSeeder::class,
+            DrillFlowRolesSeeder::class,
+            DrillFlowCatalogsSeeder::class,
             SedeSeeder::class,
             ProyectoSeeder::class,
             AdminUserSeeder::class,
