@@ -78,18 +78,22 @@ class UserForm
                             ->preload()
                             ->columnSpan(1),
 
-                        // Asignación de Roles (Filament Shield)
+                        // Asignación de Roles (Filament Shield - solo ámbito CoreFlow)
                         Select::make('roles')
                             ->relationship(
                                 name: 'roles',
                                 titleAttribute: 'name',
-                                modifyQueryUsing: fn (Builder $query): Builder => $query->whereNotIn(
-                                    'name',
-                                    [
-                                        config('filament-shield.super_admin.name', 'super_admin'),
-                                        'Supervisor CoreS',
-                                    ],
-                                ),
+                                modifyQueryUsing: function (Builder $query): Builder {
+                                    $superAdminRole = config('filament-shield.super_admin.name', 'super_admin');
+                                    $isSuperAdmin = auth()->user()?->hasRole($superAdminRole) ?? false;
+
+                                    return $query
+                                        ->whereIn(
+                                            $query->qualifyColumn('ambito'),
+                                            $isSuperAdmin ? ['coreflow', 'global'] : ['coreflow'],
+                                        )
+                                        ->where($query->qualifyColumn('name'), '!=', 'Supervisor CoreS');
+                                },
                             )
                             ->label('Nivel de Acceso (Roles)')
                             ->multiple()
