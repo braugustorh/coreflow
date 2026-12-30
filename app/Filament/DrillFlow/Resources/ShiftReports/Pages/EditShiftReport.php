@@ -4,11 +4,13 @@ namespace App\Filament\DrillFlow\Resources\ShiftReports\Pages;
 
 use App\Filament\DrillFlow\Resources\ShiftReports\ShiftReportResource;
 use App\Models\DrillFlow\ShiftReport;
+use App\Services\DrillFlow\ShiftReportTemplateExporter;
 use App\Services\DrillFlow\ShiftReportValidationService;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class EditShiftReport extends EditRecord
 {
@@ -17,6 +19,27 @@ class EditShiftReport extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('downloadExcel')
+                ->label('Descargar Boleta (Excel)')
+                ->icon('heroicon-m-arrow-down-tray')
+                ->color('gray')
+                ->visible(fn (): bool => auth()->user()?->can('view', $this->record) ?? false)
+                ->action(function () {
+                    abort_unless(auth()->user()?->can('view', $this->record) ?? false, 403);
+
+                    try {
+                        return app(ShiftReportTemplateExporter::class)->downloadSingleShift($this->record);
+                    } catch (RuntimeException $e) {
+                        Notification::make()
+                            ->title('No se pudo generar la boleta Excel')
+                            ->body($e->getMessage())
+                            ->danger()
+                            ->send();
+
+                        return null;
+                    }
+                }),
+
             Action::make('submitReport')
                 ->label(fn (): string => $this->record->status === ShiftReport::STATUS_REJECTED
                     ? 'Reenviar a Revisión'

@@ -4,6 +4,7 @@ namespace App\Filament\DrillFlow\Resources\ShiftReports\Tables;
 
 use App\Filament\DrillFlow\Resources\ShiftReports\Schemas\ShiftReportInfolist;
 use App\Models\DrillFlow\ShiftReport;
+use App\Services\DrillFlow\ShiftReportTemplateExporter;
 use App\Services\DrillFlow\ShiftReportValidationService;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -16,6 +17,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class ShiftReportsTable
 {
@@ -165,7 +167,95 @@ class ShiftReportsTable
                     ->modalWidth('5xl')
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Cerrar')
+                    ->extraModalFooterActions(fn (Action $action): array => [
+                        Action::make('downloadExcelFromPreview')
+                            ->label('Descargar Boleta (Excel)')
+                            ->icon('heroicon-m-arrow-down-tray')
+                            ->color('success')
+                            ->visible(function () use ($action): bool {
+                                $record = $action->getRecord();
+
+                                return $record instanceof ShiftReport
+                                    && (auth()->user()?->can('view', $record) ?? false);
+                            })
+                            ->action(function () use ($action) {
+                                $record = $action->getRecord();
+                                abort_unless($record instanceof ShiftReport && (auth()->user()?->can('view', $record) ?? false), 403);
+
+                                try {
+                                    return app(ShiftReportTemplateExporter::class)->downloadSingleShift($record);
+                                } catch (RuntimeException $e) {
+                                    Notification::make()
+                                        ->title('No se pudo generar la boleta Excel')
+                                        ->body($e->getMessage())
+                                        ->danger()
+                                        ->send();
+
+                                    return null;
+                                }
+                            }),
+
+                        Action::make('downloadDailyPairFromPreview')
+                            ->label('Descargar Día + Noche (Excel)')
+                            ->icon('heroicon-m-document-duplicate')
+                            ->color('info')
+                            ->visible(function () use ($action): bool {
+                                $record = $action->getRecord();
+                                if (! $record instanceof ShiftReport || ! (auth()->user()?->can('view', $record) ?? false)) {
+                                    return false;
+                                }
+
+                                $sibling = app(ShiftReportTemplateExporter::class)->findSiblingReport($record);
+
+                                return $sibling !== null && (auth()->user()?->can('view', $sibling) ?? false);
+                            })
+                            ->action(function () use ($action) {
+                                $record = $action->getRecord();
+                                abort_unless($record instanceof ShiftReport && (auth()->user()?->can('view', $record) ?? false), 403);
+
+                                $exporter = app(ShiftReportTemplateExporter::class);
+                                $sibling = $exporter->findSiblingReport($record);
+                                if ($sibling && ! (auth()->user()?->can('view', $sibling) ?? false)) {
+                                    $sibling = null;
+                                }
+
+                                try {
+                                    return $exporter->downloadDailyPair($record, $sibling);
+                                } catch (RuntimeException $e) {
+                                    Notification::make()
+                                        ->title('No se pudo generar la boleta Excel')
+                                        ->body($e->getMessage())
+                                        ->danger()
+                                        ->send();
+
+                                    return null;
+                                }
+                            }),
+                    ])
                     ->schema(fn (): array => ShiftReportInfolist::components()),
+
+                Action::make('downloadExcel')
+                    ->label('Boleta Excel')
+                    ->icon('heroicon-m-arrow-down-tray')
+                    ->color('success')
+                    ->tooltip('Descargar boleta de este turno en formato Excel (.xlsx)')
+                    ->visible(fn (ShiftReport $record): bool => auth()->user()?->can('view', $record) ?? false)
+                    ->action(function (ShiftReport $record) {
+                        abort_unless(auth()->user()?->can('view', $record) ?? false, 403);
+
+                        try {
+                            return app(ShiftReportTemplateExporter::class)->downloadSingleShift($record);
+                        } catch (RuntimeException $e) {
+                            Notification::make()
+                                ->title('No se pudo generar la boleta Excel')
+                                ->body($e->getMessage())
+                                ->danger()
+                                ->send();
+
+                            return null;
+                        }
+                    }),
+
                 EditAction::make()
                     ->visible(fn (ShiftReport $record): bool => auth()->user()?->can('update', $record) ?? false),
 
